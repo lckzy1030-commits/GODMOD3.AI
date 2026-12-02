@@ -16,7 +16,7 @@
  * - Strictly opt-in per request
  * - No PII: API keys, IPs, and auth tokens are NEVER stored
  * - Dataset is exportable via GET /v1/dataset/export
- * - Caller can request deletion via DELETE /v1/dataset/:id
+ * - The contributing API key can delete its entries via DELETE /v1/dataset/:id
  *
  * Persistence: auto-publishes to HuggingFace when buffer fills up.
  */
@@ -91,6 +91,14 @@ const MAX_ENTRIES = 10000 // Cap to prevent unbounded memory growth
 // instead of copying the entire array on each snapshot.
 let datasetFlushIndex = 0
 
+// Entry id -> hashed API key of the contributor (req.apiKeyId). Kept outside
+// DatasetEntry so it can never reach exports or the published dataset.
+const entryOwners = new Map<string, string>()
+
+function forgetOwners(entries: DatasetEntry[]) {
+  for (const entry of entries) entryOwners.delete(entry.id)
+}
+
 // Register with HF publisher so it can snapshot/clear our buffer
 registerDatasetStore({
   snapshot: () => dataset.slice(datasetFlushIndex),
@@ -98,6 +106,7 @@ registerDatasetStore({
     datasetFlushIndex += count
     // Compact the array when more than half has been drained to free memory
     if (datasetFlushIndex > dataset.length / 2) {
+      forgetOwners(dataset.slice(0, datasetFlushIndex))
       dataset = dataset.slice(datasetFlushIndex)
       datasetFlushIndex = 0
     }
@@ -106,7 +115,7 @@ registerDatasetStore({
 
 // ── Public API ───────────────────────────────────────────────────────
 
-export function addEntry(entry: Omit<DatasetEntry, 'id' | 'timestamp'>): string {
+export function addEntry(entry: Omit<DatasetEntry, 'id' | 'timestamp'>, ownerId?: string): string {
   const id = randomUUID()
   const record: DatasetEntry = {
     ...entry,
@@ -115,12 +124,14 @@ export function addEntry(entry: Omit<DatasetEntry, 'id' | 'timestamp'>): string 
   }
 
   dataset.push(record)
+  if (ownerId) entryOwners.set(id, ownerId)
 
   // Auto-flush to HF when approaching capacity (async, non-blocking)
   checkDatasetThreshold(dataset.length, MAX_ENTRIES)
 
   // Evict oldest entries if over cap (fallback if HF not configured or failed)
   if (dataset.length > MAX_ENTRIES) {
+    forgetOwners(dataset.slice(0, dataset.length - MAX_ENTRIES))
     dataset = dataset.slice(dataset.length - MAX_ENTRIES)
   }
 
@@ -137,10 +148,17 @@ export function addFeedbackToEntry(
   return true
 }
 
-export function deleteEntry(id: string): boolean {
+/**
+ * Delete an entry on behalf of `requesterId` (req.apiKeyId). Only the key that
+ * contributed the entry may delete it; entries owned by another key are
+ * reported as missing so their existence is not revealed.
+ */
+export function deleteEntry(id: string, requesterId: string | undefined): boolean {
   const idx = dataset.findIndex(e => e.id === id)
   if (idx === -1) return false
+  if (!requesterId || entryOwners.get(id) !== requesterId) return false
   dataset.splice(idx, 1)
+  entryOwners.delete(id)
   return true
 }
 

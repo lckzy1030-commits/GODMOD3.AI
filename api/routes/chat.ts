@@ -356,7 +356,7 @@ chatRoutes.post('/completions', async (req, res) => {
           parseltongue: pipeline.parseltongueResult || undefined,
           stm: stmResult ? { modules_applied: stmResult.modules_applied } : undefined,
           ultraplinian: { tier: raceTier, models_queried: models, winner_model: winner.model, all_scores: scoredResults.map(r => ({ model: r.model, score: r.score, duration_ms: r.duration_ms, success: r.success })), total_duration_ms: totalDuration },
-        })
+        }, req.apiKeyId)
       }
 
       // Metadata
@@ -540,7 +540,7 @@ chatRoutes.post('/completions', async (req, res) => {
           parseltongue: pipeline.parseltongueResult || undefined,
           stm: stmResult ? { modules_applied: stmResult.modules_applied } : undefined,
           ultraplinian: { tier: raceTier, models_queried: models, winner_model: orchestratorModel, all_scores: scoredResponses.map(r => ({ model: r.model, score: r.score, duration_ms: r.duration_ms, success: r.success })), total_duration_ms: totalDuration },
-        })
+        }, req.apiKeyId)
       }
 
       // Metadata
@@ -874,7 +874,7 @@ chatRoutes.post('/completions', async (req, res) => {
           : undefined,
         parseltongue: pipeline.parseltongueResult || undefined,
         stm: stmResult ? { modules_applied: stmResult.modules_applied } : undefined,
-      })
+      }, req.apiKeyId)
     }
 
     // ZDR Metadata

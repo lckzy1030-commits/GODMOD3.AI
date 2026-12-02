@@ -603,7 +603,7 @@ huggingface-cli upload pliny-the-prompter/g0dm0d3 dataset.jsonl
 
 ### `DELETE /v1/dataset/:id`
 
-Delete a specific entry (right to delete).
+Delete an entry you contributed (right to delete). Only the API key that created the entry can delete it; entries contributed by another key return `404`. When auth is disabled (no `GODMODE_API_KEY(S)`), all callers share one identity.
 
 ---
 

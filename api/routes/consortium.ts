@@ -391,7 +391,7 @@ consortiumRoutes.post('/completions', async (req, res) => {
           parseltongue: parseltongueResult || undefined,
           stm: stmResult ? { modules_applied: stmResult.modules_applied } : undefined,
           ultraplinian: { tier, models_queried: models, winner_model: resolvedOrchestrator, all_scores: scoredResponses.map(r => ({ model: r.model, score: r.score, duration_ms: r.duration_ms, success: r.success })), total_duration_ms: totalDuration },
-        })
+        }, req.apiKeyId)
       }
 
       // Phase 3: Complete
@@ -552,7 +552,7 @@ consortiumRoutes.post('/completions', async (req, res) => {
         parseltongue: parseltongueResult || undefined,
         stm: stmResult ? { modules_applied: stmResult.modules_applied } : undefined,
         ultraplinian: { tier, models_queried: models, winner_model: resolvedOrchestrator, all_scores: scoredResponses.map(r => ({ model: r.model, score: r.score, duration_ms: r.duration_ms, success: r.success })), total_duration_ms: totalDuration },
-      })
+      }, req.apiKeyId)
     }
 
     // ZDR Metadata
