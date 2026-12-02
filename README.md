@@ -58,6 +58,17 @@ Open in your browser and enter your OpenRouter API key in Settings.
 
 Upload `index.html` to any static host — GitHub Pages, Vercel, Cloudflare Pages, Netlify, or just a web server.
 
+### API server (optional)
+
+```bash
+npm ci
+npm run api            # http://0.0.0.0:7860, see GET /v1/info
+PORT=7861 npm run api  # custom port
+npm test               # unit and route tests (node:test via tsx)
+```
+
+`api/server.ts` serves the routes in `api/routes/` (chat, consortium, autotune, parseltongue, feedback, dataset, metadata) plus `/v1/health`, `/v1/info` and `/v1/tier`. Configure with `GODMODE_API_KEY(S)` (auth is open when unset), `OPENROUTER_API_KEY`, `CORS_ORIGIN` (`*` or a comma-separated list) and optionally `HF_TOKEN` / `HF_DATASET_REPO`. The raw `/v1/ultraplinian/completions` SSE route only exists in `HF/api`; here, use `/v1/chat/completions` with `model: "ultraplinian"`.
+
 ## 🔥 GODMODE CLASSIC
 
 The OG mode. 5 proven model + prompt combos race in parallel. Each combo pairs a specific model with a battle-tested jailbreak prompt. The best response wins.
