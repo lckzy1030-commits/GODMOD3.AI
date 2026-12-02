@@ -369,6 +369,10 @@ Supports `stream: true` for SSE streaming in standard OpenAI chunk format.
 | `stm_modules` | array | no | `["hedge_reducer", "direct_mode"]` | STM modules (G0DM0D3 extension) |
 | `contribute_to_dataset` | bool | no | `false` | Opt in to dataset (G0DM0D3 extension) |
 
+**Sampling parameters.** Any sampling field you send (`temperature`, `top_p`, `top_k`, `frequency_penalty`, `presence_penalty`, `repetition_penalty`) is forwarded exactly as sent. Fields you omit come from AutoTune or the route default and receive the GODMODE boost when `godmode` is on; in adaptive mode, technical, analytical and factual requests are then clamped again to AutoTune's limits (temperature 0.7, frequency/presence penalty 0.3, repetition penalty 1.1). The same rules apply to `/v1/consortium/completions`.
+
+> **Known limitation (proxy mode).** The web client in proxy mode runs AutoTune in the browser and sends the result as ordinary sampling fields. The request carries no provenance, so the server treats those values as the user's choice: server-side AutoTune, the GODMODE boost and the technical limits are skipped. A later fix should add explicit provenance (`user` / `autotune` / `default`) to the request.
+
 **Response (OpenAI-compatible):**
 ```json
 {

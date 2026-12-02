@@ -29,12 +29,12 @@ import { computeAutoTuneParams, type AutoTuneStrategy } from '../../src/lib/auto
 import { applyParseltongue, type ParseltongueConfig } from '../../src/lib/parseltongue'
 import { allModules, applySTMs, type STMModule } from '../../src/stm/modules'
 import { getSharedProfiles } from './autotune'
+import { finalizeSamplingParams } from '../lib/sampling'
 import {
   GODMODE_SYSTEM_PROMPT,
   DEPTH_DIRECTIVE,
   getModelsForTier,
   scoreResponse,
-  applyGodmodeBoost,
   queryModel,
   type SpeedTier,
   type ModelResult,
@@ -179,9 +179,12 @@ consortiumRoutes.post('/completions', async (req, res) => {
     }
 
     // ── GODMODE Boost ─────────────────────────────────────────────────
-    const finalParams = godmode
-      ? applyGodmodeBoost(computedParams)
-      : computedParams
+    const finalParams = finalizeSamplingParams({
+      params: computedParams,
+      explicit: { temperature, top_p, top_k, frequency_penalty, presence_penalty, repetition_penalty },
+      godmode,
+      technicalLimits: autotuneResult?.technicalLimits,
+    })
 
     // ── Parseltongue ──────────────────────────────────────────────────
     let parseltongueResult: any = null

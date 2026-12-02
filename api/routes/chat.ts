@@ -22,10 +22,10 @@ import { applyParseltongue, type ParseltongueConfig } from '../../src/lib/parsel
 import { allModules, applySTMs, type STMModule } from '../../src/stm/modules'
 import { sendMessage } from '../../src/lib/openrouter'
 import { getSharedProfiles } from './autotune'
+import { finalizeSamplingParams } from '../lib/sampling'
 import {
   GODMODE_SYSTEM_PROMPT,
   DEPTH_DIRECTIVE,
-  applyGodmodeBoost,
   getModelsForTier,
   raceModels,
   scoreResponse,
@@ -134,9 +134,12 @@ function runPipeline(opts: {
     }
   }
 
-  if (godmode) {
-    finalParams = applyGodmodeBoost(finalParams)
-  }
+  finalParams = finalizeSamplingParams({
+    params: finalParams,
+    explicit: { temperature, top_p, top_k, frequency_penalty, presence_penalty, repetition_penalty },
+    godmode,
+    technicalLimits: autotuneResult?.technicalLimits,
+  })
 
   // Parseltongue
   let parseltongueResult: any = null

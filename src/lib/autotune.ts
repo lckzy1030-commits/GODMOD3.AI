@@ -56,6 +56,12 @@ export interface AutoTuneResult {
   patternMatches: PatternMatch[]      // Which patterns matched and why
   paramDeltas: ParamDelta[]           // Before/after for each tuned parameter
   baselineParams: AutoTuneParams      // The starting point before modifications
+  /**
+   * Upper bounds that apply to this request (adaptive mode, technical,
+   * analytical or factual message). Callers that adjust the params afterwards,
+   * such as the GODMODE boost, must re-apply them with enforceTechnicalLimits.
+   */
+  technicalLimits?: Partial<AutoTuneParams>
 }
 
 export type ContextType = 'code' | 'creative' | 'analytical' | 'conversational' | 'chaotic'
@@ -538,7 +544,11 @@ export function computeAutoTuneParams(options: {
     }
   }
 
-  if (strategy === 'adaptive' && detectedContext !== 'creative' && isTechnicalRequest(message)) {
+  const technicalLimits = strategy === 'adaptive' && detectedContext !== 'creative' && isTechnicalRequest(message)
+    ? { ...TECHNICAL_LIMITS }
+    : undefined
+
+  if (technicalLimits) {
     for (const [key, limit] of Object.entries(TECHNICAL_LIMITS) as [keyof AutoTuneParams, number][]) {
       const before = baseParams[key]
       if (before > limit) {
@@ -596,8 +606,29 @@ export function computeAutoTuneParams(options: {
     contextScores,
     patternMatches,
     paramDeltas,
-    baselineParams
+    baselineParams,
+    ...(technicalLimits && { technicalLimits }),
   }
+}
+
+/**
+ * Clamp params to AutoTune's technical limits, except the keys the caller set
+ * explicitly: explicit values are never altered.
+ */
+export function enforceTechnicalLimits<T extends Partial<Record<keyof AutoTuneParams, number | undefined>>>(
+  params: T,
+  limits: Partial<AutoTuneParams> | undefined,
+  explicitKeys: ReadonlySet<string>,
+): T {
+  if (!limits) return params
+  const result = { ...params }
+  for (const [key, limit] of Object.entries(limits) as [keyof AutoTuneParams, number][]) {
+    const value = result[key]
+    if (!explicitKeys.has(key) && typeof value === 'number' && value > limit) {
+      ;(result as Record<string, number | undefined>)[key] = limit
+    }
+  }
+  return result
 }
 
 /**
