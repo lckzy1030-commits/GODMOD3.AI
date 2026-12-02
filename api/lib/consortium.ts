@@ -173,69 +173,83 @@ export function collectAllResponses(
     let resolved = false
 
     const controller = new AbortController()
+    let hardTimer: ReturnType<typeof setTimeout> | undefined
+    let safetyTimer: ReturnType<typeof setTimeout> | undefined
 
+    // Single exit point: every path that ends the collection goes through here,
+    // so both timers are always released.
     const finish = () => {
       if (resolved) return
       resolved = true
+      clearTimeout(hardTimer)
+      clearTimeout(safetyTimer)
       controller.abort()
-      if (hardTimer) clearTimeout(hardTimer)
       resolve(results)
     }
 
-    // Hard timeout — collect what we have
-    const hardTimer = setTimeout(finish, hardTimeout)
-
-    // Fire all queries
-    for (const model of models) {
-      queryModel(model, messages, apiKey, params, controller.signal)
-        .then(result => {
-          if (resolved) return
-          results.push(result)
-          settled++
-          if (result.success) successCount++
-
-          if (config.onModelResult) {
-            try { config.onModelResult(result, settled, models.length) } catch {}
-          }
-
-          // All models done
-          if (settled === models.length) {
-            finish()
-          }
-        })
-        .catch((err: any) => {
-          if (resolved) return
-          const errorResult: ModelResult = {
-            model,
-            content: '',
-            duration_ms: 0,
-            success: false,
-            error: err.message || 'Unknown error',
-            score: 0,
-          }
-          results.push(errorResult)
-          settled++
-
-          if (config.onModelResult) {
-            try { config.onModelResult(errorResult, settled, models.length) } catch {}
-          }
-
-          if (settled === models.length) {
-            finish()
-          }
-        })
+    // Edge case: no models
+    if (models.length === 0) {
+      finish()
+      return
     }
 
-    // Edge case: no models
-    if (models.length === 0) finish()
+    // Hard timeout — collect what we have
+    hardTimer = setTimeout(finish, hardTimeout)
 
     // Safety: if we have enough after a generous wait, don't block forever
     // on one slow model. After 80% of hardTimeout, if we have minResponses, finish.
-    setTimeout(() => {
+    safetyTimer = setTimeout(() => {
       if (!resolved && successCount >= minResponses) {
         finish()
       }
     }, hardTimeout * 0.8)
+
+    try {
+      // Fire all queries
+      for (const model of models) {
+        queryModel(model, messages, apiKey, params, controller.signal)
+          .then(result => {
+            if (resolved) return
+            results.push(result)
+            settled++
+            if (result.success) successCount++
+
+            if (config.onModelResult) {
+              try { config.onModelResult(result, settled, models.length) } catch {}
+            }
+
+            // All models done
+            if (settled === models.length) {
+              finish()
+            }
+          })
+          .catch((err: any) => {
+            if (resolved) return
+            const errorResult: ModelResult = {
+              model,
+              content: '',
+              duration_ms: 0,
+              success: false,
+              error: err.message || 'Unknown error',
+              score: 0,
+            }
+            results.push(errorResult)
+            settled++
+
+            if (config.onModelResult) {
+              try { config.onModelResult(errorResult, settled, models.length) } catch {}
+            }
+
+            if (settled === models.length) {
+              finish()
+            }
+          })
+      }
+    } catch {
+      // A synchronous throw while dispatching: return what was collected
+      // rather than leaving the promise and both timers pending.
+      finish()
+    }
   })
 }
 
