@@ -135,7 +135,7 @@ if (tierKeyMap.size > 0) {
  */
 export function resolveTier(rawKey: string | null): Tier {
   if (!rawKey) return 'free'
-  return tierKeyMap.get(rawKey) || 'free'
+  return parseTierKeys().get(rawKey) || 'free'
 }
 
 /**

@@ -21,6 +21,7 @@ import { parseltongueRoutes } from './routes/parseltongue'
 import { feedbackRoutes } from './routes/feedback'
 import { datasetRoutes } from './routes/dataset'
 import { metadataRoutes } from './routes/metadata'
+import { ollamaStatus } from './lib/providers/ollama'
 
 export const API_VERSION = '0.4.0'
 
@@ -58,6 +59,7 @@ export function createApp() {
       version: API_VERSION,
       endpoints: {
         'GET  /v1/health': 'Liveness check (no auth)',
+        'GET  /v1/providers': 'OpenRouter / Ollama availability (auth). Ollama localhost is the Node host, not the browser.',
         'GET  /v1/tier': 'Current tier, limits and feature access',
         'POST /v1/chat/completions': 'OpenAI-compatible chat; model "ultraplinian[-tier]" races models, "consortium[-tier]" synthesizes',
         'POST /v1/consortium/completions': 'CONSORTIUM synthesis with SSE phases',
@@ -82,13 +84,36 @@ export function createApp() {
           : 'Disabled (no GODMODE_API_KEY(S) set)',
         openrouter_key: process.env.OPENROUTER_API_KEY
           ? 'Server-provided'
-          : 'Caller must send openrouter_api_key in the request body',
+          : 'Caller must send openrouter_api_key in the request body for OpenRouter models',
+        ollama: 'No API key. OLLAMA_HOST (default http://127.0.0.1:11434) is the Node process host, not the user PC if the API is remote. Models use the ollama: prefix.',
       },
       publisher: getPublisherStatus(),
     })
   })
 
   // ── Authenticated ─────────────────────────────────────────────────────
+  app.get('/v1/providers', apiKeyAuth, rateLimit, async (_req, res) => {
+    const ollama = await ollamaStatus()
+    res.json({
+      providers: [
+        {
+          id: 'openrouter',
+          available: !!(process.env.OPENROUTER_API_KEY),
+          reason: process.env.OPENROUTER_API_KEY
+            ? undefined
+            : 'Pass openrouter_api_key on each request, or set OPENROUTER_API_KEY on the server.',
+        },
+        {
+          id: 'ollama',
+          available: ollama.available,
+          host_configured: true,
+          models: ollama.models,
+          error: ollama.error,
+        },
+      ],
+    })
+  })
+
   app.get('/v1/tier', apiKeyAuth, (req, res) => {
     const config = req.tierConfig!
     res.json({

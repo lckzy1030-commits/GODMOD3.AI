@@ -1,6 +1,6 @@
 /**
  * Client-safe LLM router. OpenRouter only.
- * Ollama is registered exclusively on the server (api/lib/server-router.ts).
+ * Ollama is registered exclusively on the API server.
  */
 
 import { parseModelRef } from './parse-model'
@@ -15,7 +15,7 @@ export function getClientProvider(model: string): LLMProvider {
   const { provider } = parseModelRef(model)
   if (provider === 'ollama') {
     throw new ProviderError(
-      'Ollama is only available through the GODMOD3 API server. Configure the API URL in Settings — the browser never talks to localhost:11434.',
+      'Ollama is only available through the GODMOD3 API server. Configure the API URL in Settings — the browser never talks to Ollama directly.',
       'ollama_requires_api',
     )
   }

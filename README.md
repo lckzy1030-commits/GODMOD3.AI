@@ -67,7 +67,7 @@ PORT=7861 npm run api  # custom port
 npm test               # unit and route tests (node:test via tsx)
 ```
 
-`api/server.ts` serves the routes in `api/routes/` (chat, consortium, autotune, parseltongue, feedback, dataset, metadata) plus `/v1/health`, `/v1/info` and `/v1/tier`. Configure with `GODMODE_API_KEY(S)` (auth is open when unset), `OPENROUTER_API_KEY`, `CORS_ORIGIN` (`*` or a comma-separated list) and optionally `HF_TOKEN` / `HF_DATASET_REPO`. The raw `/v1/ultraplinian/completions` SSE route only exists in `HF/api`; here, use `/v1/chat/completions` with `model: "ultraplinian"`.
+`api/server.ts` serves the routes in `api/routes/` (chat, consortium, autotune, parseltongue, feedback, dataset, metadata) plus `/v1/health`, `/v1/info`, `/v1/providers` and `/v1/tier`. Configure with `GODMODE_API_KEY(S)` (auth is open when unset), `OPENROUTER_API_KEY`, `OLLAMA_HOST` (server-only, default `http://127.0.0.1:11434` on the Node host), `CORS_ORIGIN` (`*` or a comma-separated list) and optionally `HF_TOKEN` / `HF_DATASET_REPO`. Ollama models are `ollama:<tag>` and never use OpenRouter. The raw `/v1/ultraplinian/completions` SSE route only exists in `HF/api`; here, use `/v1/chat/completions` with `model: "ultraplinian"`.
 
 ## 🔥 GODMODE CLASSIC
 

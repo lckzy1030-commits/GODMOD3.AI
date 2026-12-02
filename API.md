@@ -44,6 +44,23 @@ Rate limit headers are returned on every response:
 - `X-RateLimit-Limit-Day` / `X-RateLimit-Remaining-Day`
 - `X-Tier` — your current tier
 
+### `GET /v1/providers`
+
+Requires GODMOD3 auth. Reports OpenRouter (server key present or not) and Ollama reachability on the **API host**. `localhost` / `127.0.0.1` is the machine running Node, not the browser. The JSON never includes `OLLAMA_HOST`.
+
+Ollama models use the `ollama:` prefix (`ollama:dolphin-llama3:8b`). They do not need `OPENROUTER_API_KEY`. The API converts Ollama NDJSON into OpenAI SSE (`data: {"object":"chat.completion.chunk",...}` then `data: [DONE]`). A stream error is an SSE chunk with `x_g0dm0d3.error` — it does not start a second OpenRouter generation.
+
+Set `OLLAMA_HOST` on the server only (default `http://127.0.0.1:11434`). The browser cannot supply an Ollama URL.
+
+```json
+{
+  "providers": [
+    { "id": "openrouter", "available": false, "reason": "Pass openrouter_api_key..." },
+    { "id": "ollama", "available": true, "host_configured": true, "models": ["ollama:dolphin-llama3:8b"] }
+  ]
+}
+```
+
 ### `GET /v1/tier`
 
 Check your current tier, rate limits, and feature access. Requires auth.
@@ -355,8 +372,8 @@ Supports `stream: true` for SSE streaming in standard OpenAI chunk format.
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | `messages` | array | yes | | OpenAI-format messages |
-| `model` | string | no | `nousresearch/hermes-3-llama-3.1-70b` | OpenRouter model ID |
-| `openrouter_api_key` | string | yes* | | Your OpenRouter API key (* not needed if server has OPENROUTER_API_KEY) |
+| `model` | string | no | `nousresearch/hermes-3-llama-3.1-70b` | OpenRouter model ID, or `ollama:<tag>` for local Ollama on the API host |
+| `openrouter_api_key` | string | yes* | | Your OpenRouter API key (* not needed if server has OPENROUTER_API_KEY, and never required for `ollama:` models) |
 | `stream` | bool | no | `false` | SSE streaming in OpenAI chunk format |
 | `max_tokens` | number | no | `4096` | Max response tokens |
 | `temperature` | number | no | | Override (bypasses AutoTune) |

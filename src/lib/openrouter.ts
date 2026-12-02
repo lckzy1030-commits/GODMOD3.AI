@@ -6,6 +6,7 @@
 export { formatAPIError } from './providers/openrouter-errors'
 import { formatAPIError } from './providers/openrouter-errors'
 import { complete as providerComplete, completeStream as providerCompleteStream, listOpenRouterModels } from './providers/router'
+import { readOpenAISseContent } from './providers/openai-sse'
 
 interface Message {
   role: 'system' | 'user' | 'assistant'
@@ -168,6 +169,7 @@ export async function sendMessageViaProxy({
     max_tokens: maxTokens,
     godmode,
     stm_modules,
+    stream: true,
   }
 
   if (temperature !== undefined) body.temperature = temperature
@@ -193,13 +195,9 @@ export async function sendMessageViaProxy({
     throw new Error(errorMessage)
   }
 
-  const data = await response.json()
-
-  if (!data.choices || data.choices.length === 0) {
-    throw new Error('No response from model')
-  }
-
-  return data.choices[0].message.content
+  const content = await readOpenAISseContent(response.body)
+  if (!content) throw new Error('No response from model')
+  return content
 }
 
 // ── CONSORTIUM Streaming (Hive-Mind Synthesis) ────────────────────────

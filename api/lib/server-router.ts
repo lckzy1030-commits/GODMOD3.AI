@@ -1,15 +1,16 @@
 /**
  * Server-only LLM router. Imported exclusively from api/.
- * Registers OpenRouter always; Ollama is added in a later commit via
- * api/lib/providers/ollama.ts — never import that module from src/.
+ * Registers OpenRouter and Ollama. Never import ollama.ts from src/.
  */
 
 import { parseModelRef } from '../../src/lib/providers/parse-model'
 import { openRouterProvider } from '../../src/lib/providers/openrouter'
 import { ProviderError, type CompleteRequest, type LLMProvider } from '../../src/lib/providers/types'
+import { ollamaProvider } from './providers/ollama'
 
 const providers: Partial<Record<'openrouter' | 'ollama', LLMProvider>> = {
   openrouter: openRouterProvider,
+  ollama: ollamaProvider,
 }
 
 export function registerServerProvider(provider: LLMProvider) {

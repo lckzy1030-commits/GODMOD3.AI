@@ -20,8 +20,9 @@ import { v4 as uuidv4 } from 'uuid'
 import { computeAutoTuneParams, type AutoTuneStrategy } from '../../src/lib/autotune'
 import { applyParseltongue, type ParseltongueConfig } from '../../src/lib/parseltongue'
 import { allModules, applySTMs, type STMModule } from '../../src/stm/modules'
-import { sendMessage } from '../../src/lib/openrouter'
-import { completeStream } from '../lib/server-router'
+import { complete, completeStream } from '../lib/server-router'
+import { isOllamaModel } from '../../src/lib/providers/parse-model'
+import { ProviderError } from '../../src/lib/providers/types'
 import { getSharedProfiles } from './autotune'
 import { finalizeSamplingParams } from '../lib/sampling'
 import {
@@ -258,15 +259,28 @@ chatRoutes.post('/completions', async (req, res) => {
       return
     }
 
-    // Resolve OpenRouter key
+    const usingOllama = isOllamaModel(model)
+
+    // Resolve OpenRouter key (not required for Ollama — that talks to the Node host)
     const openrouter_api_key = caller_key || process.env.OPENROUTER_API_KEY || ''
-    if (!openrouter_api_key) {
+    if (!usingOllama && !openrouter_api_key) {
       res.status(400).json({
         error: {
           message: 'No OpenRouter API key available. Either pass openrouter_api_key in the request body, or set OPENROUTER_API_KEY on the server.',
           type: 'invalid_request_error',
           code: 'missing_api_key',
         }
+      })
+      return
+    }
+
+    if (usingOllama && (/^ultraplinian\//.test(model) || /^consortium/.test(model))) {
+      res.status(400).json({
+        error: {
+          message: 'ULTRAPLINIAN and CONSORTIUM are not supported on Ollama.',
+          type: 'invalid_request_error',
+          code: 'ollama_unsupported_mode',
+        },
       })
       return
     }
@@ -662,11 +676,17 @@ chatRoutes.post('/completions', async (req, res) => {
           res.write('data: [DONE]\n\n')
         }
 
+        const abortCtrl = new AbortController()
+        const onClientGone = () => {
+          if (!res.writableEnded) abortCtrl.abort()
+        }
+        res.on('close', onClientGone)
         try {
           for await (const content of completeStream({
             model,
             messages: pipeline.processedMessages,
-            apiKey: openrouter_api_key,
+            apiKey: usingOllama ? undefined : openrouter_api_key,
+            signal: abortCtrl.signal,
             sampling: {
               temperature: pipeline.finalParams.temperature,
               maxTokens: max_tokens,
@@ -688,17 +708,26 @@ chatRoutes.post('/completions', async (req, res) => {
             })
           }
         } catch (streamErr: any) {
+          if (abortCtrl.signal.aborted) {
+            if (!res.writableEnded) res.end()
+            return
+          }
           writeSse({
             id: completionId,
             object: 'chat.completion.chunk',
             created,
             model,
             choices: [{ index: 0, delta: {}, finish_reason: 'error' }],
-            x_g0dm0d3: { error: streamErr?.message || 'Upstream error' },
+            x_g0dm0d3: {
+              error: streamErr?.message || 'Upstream error',
+              code: streamErr instanceof ProviderError ? streamErr.code : undefined,
+            },
           })
           res.write('data: [DONE]\n\n')
           res.end()
           return
+        } finally {
+          res.off('close', onClientGone)
         }
 
         const { finalResponse } = applySTMPost(fullContent, stm_modules)
@@ -741,17 +770,19 @@ chatRoutes.post('/completions', async (req, res) => {
     }
 
     // ── Non-streaming mode ────────────────────────────────────────────
-    const response = await sendMessage({
-      messages: pipeline.processedMessages,
+    const response = await complete({
       model,
-      apiKey: openrouter_api_key,
-      temperature: pipeline.finalParams.temperature,
-      maxTokens: max_tokens,
-      top_p: pipeline.finalParams.top_p,
-      top_k: pipeline.finalParams.top_k,
-      frequency_penalty: pipeline.finalParams.frequency_penalty,
-      presence_penalty: pipeline.finalParams.presence_penalty,
-      repetition_penalty: pipeline.finalParams.repetition_penalty,
+      messages: pipeline.processedMessages,
+      apiKey: usingOllama ? undefined : openrouter_api_key,
+      sampling: {
+        temperature: pipeline.finalParams.temperature,
+        maxTokens: max_tokens,
+        topP: pipeline.finalParams.top_p,
+        topK: pipeline.finalParams.top_k,
+        frequencyPenalty: pipeline.finalParams.frequency_penalty,
+        presencePenalty: pipeline.finalParams.presence_penalty,
+        repetitionPenalty: pipeline.finalParams.repetition_penalty,
+      },
     })
 
     // STM transforms
@@ -854,6 +885,21 @@ chatRoutes.post('/completions', async (req, res) => {
     })
   } catch (err: any) {
     console.error('[chat]', err)
+    if (err instanceof ProviderError) {
+      const status =
+        err.code === 'ollama_unavailable' ? 503
+        : err.code === 'ollama_model_not_found' ? 404
+        : err.code === 'ollama_timeout' ? 504
+        : 502
+      res.status(status).json({
+        error: {
+          message: err.message,
+          type: 'upstream_error',
+          code: err.code,
+        },
+      })
+      return
+    }
     const status = err.message?.includes('API error') ? 502 : 500
     res.status(status).json({
       error: {

@@ -1,6 +1,7 @@
 import { formatAPIError } from './openrouter-errors'
 import type { CompleteRequest, LLMProvider, ModelInfo } from './types'
 import { parseModelRef } from './parse-model'
+import { parseOpenAISseLine, sseDeltaContent } from './openai-sse'
 
 export const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions'
 export const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models'
@@ -102,16 +103,11 @@ export const openRouterProvider: LLMProvider = {
         const lines = buffer.split('\n')
         buffer = lines.pop() || ''
         for (const line of lines) {
-          const trimmed = line.trim()
-          if (!trimmed || trimmed === 'data: [DONE]') continue
-          if (!trimmed.startsWith('data: ')) continue
-          try {
-            const json = JSON.parse(trimmed.slice(6))
-            const content = json.choices?.[0]?.delta?.content
-            if (content) yield content
-          } catch {
-            // Skip invalid JSON
-          }
+          const ev = parseOpenAISseLine(line)
+          if (!ev) continue
+          if (ev.kind === 'done') return
+          const content = sseDeltaContent(ev.json)
+          if (content) yield content
         }
       }
     } finally {
