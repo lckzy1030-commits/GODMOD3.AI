@@ -99,37 +99,75 @@ export const STRATEGY_PROFILES: Record<Exclude<AutoTuneStrategy, 'adaptive'>, Au
 
 // ── Context Detection Patterns ───────────────────────────────────────
 
+/**
+ * Case-insensitive alternation with Unicode-aware word boundaries.
+ * `\b` is ASCII-only in JavaScript, so it misfires next to accented letters
+ * ("où", "génial"); alternatives may use `\p{L}*` for word stems.
+ */
+function words(alternatives: string[]): RegExp {
+  return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alternatives.join('|')})(?![\\p{L}\\p{N}_])`, 'iu')
+}
+
 const CONTEXT_PATTERNS: Record<ContextType, RegExp[]> = {
   code: [
-    /\b(code|function|class|variable|bug|error|debug|compile|syntax|api|endpoint|regex|algorithm|refactor|typescript|javascript|python|rust|html|css|sql|json|xml|import|export|return|async|await|promise|interface|type|const|let|var)\b/i,
+    /\b(code|function|variable|bug|debug|compile|syntax|api|endpoint|regex|algorithm|refactor|typescript|javascript|python|rust|html|css|sql|json|xml|async|await|promise|const|var)\b/i,
     /```[\s\S]*```/,
     /\b(fix|implement|write|create|build|deploy|test|unit test|lint|npm|pip|cargo|git)\b[^]{0,200}\b(code|function|app|service|component|module)\b/i,
-    /[{}();=><]/,
-    /\b(stack overflow|github|repo|pull request|commit|merge)\b/i
+    // Code syntax; bare parentheses or comparison signs in prose do not count
+    /[{}]|=>|[=!]==?|&&|\|\||<\/?[a-z][\w-]*>|\b[a-z_]\w*\([^()]*\)/i,
+    /\b(stack overflow|github|repo|pull request|commit|merge)\b/i,
+    /\b(database|postgres(ql)?|mysql|mongodb|react|node\.?js|docker|kubernetes|compiler|runtime|stack trace|linked list|hash ?map|binary tree|data structure|garbage collection|event loop|multithreading)\b/i,
+    words(['fonction', 'méthode', 'bogue', 'débogu\\p{L}*', 'compil\\p{L}*', 'syntaxe', 'algorithme', 'script', 'programmation', 'base de données', 'requête sql', 'déploie\\p{L}*', 'bibliothèque', 'framework', 'dépôt git']),
+    /(?<!\p{L})(?:corrige|implémente|écris|crée|construis|teste)(?!\p{L})[^]{0,200}(?<!\p{L})(?:code|fonction|application|appli|service|composant|module|script|programme)(?!\p{L})/iu,
   ],
   creative: [
     /\b(write|story|poem|creative|imagine|fiction|narrative|character|plot|scene|dialogue|metaphor|lyrics|song|artistic|fantasy|dream|inspire|muse|prose|verse|haiku)\b/i,
     /\b(describe|paint|envision|portray|illustrate|craft)\b[^]{0,200}\b(world|scene|character|feeling|emotion|atmosphere)\b/i,
     /\b(roleplay|role-play|pretend|act as|you are a)\b/i,
-    /\b(brainstorm|ideate|come up with|think of|generate ideas)\b/i
+    /\b(brainstorm|ideate|come up with|think of|generate ideas)\b/i,
+    words(['histoire', 'poème', 'poésie', 'récit', 'conte', 'personnage', 'intrigue', 'scène', 'dialogue', 'métaphore', 'paroles', 'chanson', 'fiction', 'fantastique', 'imagin\\p{L}*', 'haïku', 'rime\\p{L}*']),
+    words(['fais semblant', 'joue le rôle', 'incarne', 'tu es une?', 'mets-toi dans la peau', 'remue-méninges', 'trouve des idées', 'propose des idées', 'idées pour']),
   ],
   analytical: [
     /\b(analyze|analysis|compare|contrast|evaluate|assess|examine|investigate|research|study|review|critique|breakdown|data|statistics|metrics|benchmark|measure)\b/i,
     /\b(pros and cons|advantages|disadvantages|trade-?offs|implications|consequences)\b/i,
     /\b(why|how does|what causes|explain|elaborate|clarify|define|summarize|overview)\b/i,
-    /\b(report|document|technical|specification|architecture|diagram|whitepaper)\b/i
+    /\b(report|document|technical|specification|architecture|diagram|whitepaper)\b/i,
+    // Factual and quantitative questions
+    /\b(what (is|are|was|were)|who (is|was|were)|when (did|was|is|were)|where (is|are|was)|how (many|much|old|far|long)|calculate|compute|solve|equation|derivative|integral|probability|percentage)\b/i,
+    /\d+(?:[.,]\d+)?\s*[-+*/×÷^%]\s*\d+/,
+    words(['analys\\p{L}*', 'compar\\p{L}*', 'évalu\\p{L}*', 'examin\\p{L}*', 'étudi\\p{L}*', 'critique', 'données', 'statistiques', 'métriques', 'mesur\\p{L}*', 'avantages', 'inconvénients', 'compromis', 'conséquences', 'implications', 'pour et contre']),
+    words(['pourquoi', 'comment fonctionne\\p{L}*', 'comment marche', 'qu[\'’]est-ce', 'expliqu\\p{L}*', 'défini\\p{L}*', 'résum\\p{L}*', 'différence', 'rapport', 'spécification', 'architecture', 'aperçu']),
+    words(['quel', 'quelle', 'quels', 'quelles', 'qui est', 'qui était', 'quand', 'où', 'combien', 'c[\'’]est quoi', 'calcul\\p{L}*', 'résou\\p{L}*', 'équation', 'dérivée', 'intégrale', 'probabilité', 'pourcentage']),
   ],
   conversational: [
     /\b(hey|hi|hello|sup|what's up|how are you|thanks|thank you|cool|nice|awesome|great|lol|haha)\b/i,
     /\b(chat|talk|tell me about|what do you think|opinion|feel|believe)\b/i,
-    /^.{0,30}$/  // Very short messages tend to be conversational
+    /^.{0,30}$/,  // Very short messages tend to be conversational
+    words(['salut', 'bonjour', 'bonsoir', 'coucou', 'merci', 'ça va', 'génial', 'mdr', 'ptdr', 'parlons', 'discutons', 'qu[\'’]en penses-tu', 'ton avis', 'raconte-moi']),
   ],
   chaotic: [
     /\b(chaos|random|wild|crazy|absurd|surreal|glitch|corrupt|break|destroy|unleash|madness|void|entropy)\b/i,
-    /[z̷a̸l̵g̶o̷]/,
+    // Zalgo text: stacked combining marks (input is NFC-normalized first, so
+    // precomposed accents such as "é" never count)
+    /\p{Mn}(?:[^\p{Mn}]{0,3}\p{Mn}){2}/u,
     /\b(gl1tch|h4ck|pwn|1337|l33t)\b/i,
-    /(!{3,}|\?{3,}|\.{4,})/  // Excessive punctuation
+    /(!{3,}|\?{3,}|\.{4,})/,  // Excessive punctuation
+    words(['chaotique', 'aléatoire', 'délire', 'délirant', 'absurde', 'surréaliste', 'folie', 'détrui\\p{L}*', 'néant', 'entropie']),
   ]
+}
+
+/**
+ * Upper bounds applied in adaptive mode when the current message is a
+ * technical, analytical or factual request: precision matters more than
+ * diversity there, and a misdetected context must not push sampling into
+ * creative or chaotic ranges.
+ */
+const TECHNICAL_LIMITS: Partial<AutoTuneParams> = {
+  temperature: 0.7,
+  frequency_penalty: 0.3,
+  presence_penalty: 0.3,
+  repetition_penalty: 1.1,
 }
 
 // ── Context-to-Profile Mapping ───────────────────────────────────────
@@ -187,19 +225,26 @@ interface DetectionResult {
   patternMatches: PatternMatch[]
 }
 
+function isTechnicalRequest(message: string): boolean {
+  const normalized = message.normalize('NFC')
+  return [...CONTEXT_PATTERNS.code, ...CONTEXT_PATTERNS.analytical].some(p => p.test(normalized))
+}
+
 /**
  * Get a human-readable description of what a pattern matches.
  */
 function describePattern(pattern: RegExp): string {
   const source = pattern.source
   // Extract key words from the pattern for a readable description
-  const wordMatch = source.match(/\\b\(([^)]+)\)\\b/i)
+  const wordMatch = source.match(/\\b\(([^)]+)\)\\b/i) || source.match(/^\(\?<!\[[^\]]+\]\)\(\?:([^)]+)\)/)
   if (wordMatch) {
-    const words = wordMatch[1].split('|').slice(0, 3)
-    return words.join(', ') + (wordMatch[1].split('|').length > 3 ? '...' : '')
+    const alternatives = wordMatch[1].split('|').map(w => w.replace(/\\p\{L\}\*/g, '…').replace(/\[[^\]]*\]/g, "'"))
+    return alternatives.slice(0, 3).join(', ') + (alternatives.length > 3 ? '...' : '')
   }
   if (source.includes('```')) return 'code blocks'
-  if (source.includes('[{}();=><]')) return 'code syntax'
+  if (source.startsWith('[{}]|=>')) return 'code syntax'
+  if (source.includes('\\p{Mn}')) return 'zalgo text'
+  if (source.startsWith('\\d+')) return 'arithmetic'
   if (source.includes('^.{0,30}$')) return 'short message'
   if (source.includes('!{3,}')) return 'excessive punctuation'
   return pattern.source.slice(0, 20) + '...'
@@ -210,9 +255,11 @@ function describePattern(pattern: RegExp): string {
  * Returns the best match with a confidence score, plus detailed breakdown.
  */
 function detectContext(
-  message: string,
-  conversationHistory: { role: string; content: string }[]
+  rawMessage: string,
+  rawHistory: { role: string; content: string }[]
 ): DetectionResult {
+  const message = rawMessage.normalize('NFC')
+  const conversationHistory = rawHistory.map(m => ({ ...m, content: m.content.normalize('NFC') }))
   const scores: Record<ContextType, number> = {
     code: 0,
     creative: 0,
@@ -266,7 +313,8 @@ function detectContext(
       score,
       percentage: total > 0 ? Math.round((score / total) * 100) : 0
     }))
-    .sort((a, b) => b.score - a.score)
+    // Conversational loses ties: one of its patterns only looks at message length
+    .sort((a, b) => b.score - a.score || Number(a.type === 'conversational') - Number(b.type === 'conversational'))
 
   const bestType = allScores[0].type
   const confidence = total > 0 ? allScores[0].score / total : 0
@@ -485,6 +533,22 @@ export function computeAutoTuneParams(options: {
             reason: 'learned from feedback'
           })
         }
+      }
+    }
+  }
+
+  if (strategy === 'adaptive' && detectedContext !== 'creative' && isTechnicalRequest(message)) {
+    for (const [key, limit] of Object.entries(TECHNICAL_LIMITS) as [keyof AutoTuneParams, number][]) {
+      const before = baseParams[key]
+      if (before > limit) {
+        baseParams[key] = limit
+        paramDeltas.push({
+          param: key,
+          before,
+          after: limit,
+          delta: limit - before,
+          reason: 'technical/factual request cap'
+        })
       }
     }
   }
