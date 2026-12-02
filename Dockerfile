@@ -35,8 +35,10 @@ EXPOSE 7860
 # Switch to non-root user
 USER app
 
-# Health check for container orchestrators
+# Health check for container orchestrators.
+# node:20-slim ships neither curl nor wget; Node's built-in fetch is used
+# instead, on the configured PORT, and requires {"status":"ok"} from /v1/health.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD curl -f http://localhost:7860/v1/health || exit 1
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 7860) + '/v1/health', { signal: AbortSignal.timeout(4000) }).then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).then(b => process.exit(b && b.status === 'ok' ? 0 : 1)).catch(() => process.exit(1))"]
 
 CMD ["npx", "tsx", "api/server.ts"]
