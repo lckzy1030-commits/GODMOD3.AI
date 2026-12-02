@@ -31,7 +31,7 @@ const buckets = new Map<string, RateBucket>()
 
 // Clean up stale sliding-window entries every 10 minutes
 // Remove empty buckets that have exhausted their lifetime cap to prevent unbounded growth.
-setInterval(() => {
+const cleanupTimer = setInterval(() => {
   const now = Date.now()
   for (const [key, bucket] of buckets) {
     bucket.minuteRequests = bucket.minuteRequests.filter(t => now - t < MINUTE_MS)
@@ -44,6 +44,7 @@ setInterval(() => {
     }
   }
 }, 10 * 60 * 1000)
+if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref()
 
 export function rateLimit(req: Request, res: Response, next: NextFunction): void {
   const keyId = req.apiKeyId || 'unknown'
