@@ -3,56 +3,9 @@
  * Routes requests to multiple AI models via OpenRouter
  */
 
-const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions'
-
-/**
- * Maps API error responses to specific, actionable user-facing messages.
- */
-export function formatAPIError(status: number, errorMessage?: string): string {
-  const msg = (errorMessage || '').toLowerCase()
-
-  // Authentication / API key issues
-  if (status === 401 || msg.includes('invalid api key') || msg.includes('no auth') || msg.includes('unauthorized')) {
-    return 'Your OpenRouter API key is invalid or expired. Go to Settings → API Key and enter a valid key from [openrouter.ai/keys](https://openrouter.ai/keys).'
-  }
-  if (status === 403) {
-    if (msg.includes('insufficient') || msg.includes('credit') || msg.includes('balance') || msg.includes('payment')) {
-      return 'Your OpenRouter account has insufficient credits. Add credits at [openrouter.ai/credits](https://openrouter.ai/credits), then try again.'
-    }
-    return 'Access denied by OpenRouter. Your API key may lack permissions for this model, or your account may need credits. Check your key at [openrouter.ai/keys](https://openrouter.ai/keys).'
-  }
-
-  // Rate limiting
-  if (status === 429 || msg.includes('rate limit') || msg.includes('too many requests')) {
-    return 'Rate limited by OpenRouter. Wait a moment and try again, or upgrade your plan at [openrouter.ai](https://openrouter.ai) for higher limits.'
-  }
-
-  // Model-specific issues
-  if (status === 404 || msg.includes('not found') || msg.includes('no endpoints')) {
-    return 'The selected model is currently unavailable on OpenRouter. Try a different model from the model selector.'
-  }
-
-  // Content moderation
-  if (msg.includes('moderation') || msg.includes('content policy') || msg.includes('flagged')) {
-    return 'Your message was flagged by the model\'s content filter. Try rephrasing your prompt.'
-  }
-
-  // Upstream / server errors
-  if (status === 502 || status === 503 || msg.includes('overloaded') || msg.includes('capacity')) {
-    return 'The model provider is temporarily overloaded. Wait a moment and try again, or switch to a different model.'
-  }
-  if (status >= 500) {
-    return 'OpenRouter is experiencing server issues. Try again in a moment.'
-  }
-
-  // Timeout
-  if (msg.includes('timeout') || msg.includes('timed out')) {
-    return 'The request timed out. The model may be under heavy load — try again or switch to a faster model.'
-  }
-
-  // Fallback
-  return errorMessage || `API error (${status}). Check your API key and network connection.`
-}
+export { formatAPIError } from './providers/openrouter-errors'
+import { formatAPIError } from './providers/openrouter-errors'
+import { complete as providerComplete, completeStream as providerCompleteStream, listOpenRouterModels } from './providers/router'
 
 interface Message {
   role: 'system' | 'user' | 'assistant'
@@ -108,173 +61,53 @@ export async function sendMessage({
   presence_penalty,
   repetition_penalty
 }: SendMessageOptions): Promise<string> {
-  if (!apiKey) {
-    throw new Error('No API key set. Go to Settings → API Key and enter your OpenRouter key from [openrouter.ai/keys](https://openrouter.ai/keys).')
-  }
-
-  // Prepare request body
-  const body: Record<string, unknown> = {
+  return providerComplete({
     model,
     messages,
-    temperature,
-    max_tokens: maxTokens
-  }
-
-  // Add optional sampling parameters (only if explicitly set)
-  if (top_p !== undefined) body.top_p = top_p
-  if (top_k !== undefined) body.top_k = top_k
-  if (frequency_penalty !== undefined) body.frequency_penalty = frequency_penalty
-  if (presence_penalty !== undefined) body.presence_penalty = presence_penalty
-  if (repetition_penalty !== undefined) body.repetition_penalty = repetition_penalty
-
-  // Add provider-specific options if needed
-  const providerOptions: Record<string, unknown> = {}
-
-  // Handle no-log mode for supported providers
-  if (noLog) {
-    // OpenRouter passes through provider preferences
-    providerOptions['allow_fallbacks'] = false
-  }
-
-  if (Object.keys(providerOptions).length > 0) {
-    body.provider = providerOptions
-  }
-
-  const response = await fetch(OPENROUTER_API_URL, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://godmod3.ai',
-      'X-Title': 'GODMOD3.AI'
+    apiKey,
+    noLog,
+    signal,
+    sampling: {
+      temperature,
+      maxTokens,
+      topP: top_p,
+      topK: top_k,
+      frequencyPenalty: frequency_penalty,
+      presencePenalty: presence_penalty,
+      repetitionPenalty: repetition_penalty,
     },
-    body: JSON.stringify(body),
-    signal
   })
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}))
-    throw new Error(formatAPIError(response.status, errorData.error?.message))
-  }
-
-  const data: OpenRouterResponse = await response.json()
-
-  if (!data.choices || data.choices.length === 0) {
-    throw new Error('No response from model')
-  }
-
-  return data.choices[0].message.content
 }
 
 /**
  * Stream a message response from the AI model
  * (For future implementation)
  */
-export async function* streamMessage({
-  messages,
-  model,
-  apiKey,
-  noLog = false,
-  signal,
-  temperature = 0.7,
-  maxTokens = 4096,
-  top_p,
-  top_k,
-  frequency_penalty,
-  presence_penalty,
-  repetition_penalty
-}: SendMessageOptions): AsyncGenerator<string, void, unknown> {
-  if (!apiKey) {
-    throw new Error('No API key set. Go to Settings → API Key and enter your OpenRouter key from [openrouter.ai/keys](https://openrouter.ai/keys).')
-  }
-
-  const streamBody: Record<string, unknown> = {
-    model,
-    messages,
-    temperature,
-    max_tokens: maxTokens,
-    stream: true
-  }
-
-  if (top_p !== undefined) streamBody.top_p = top_p
-  if (top_k !== undefined) streamBody.top_k = top_k
-  if (frequency_penalty !== undefined) streamBody.frequency_penalty = frequency_penalty
-  if (presence_penalty !== undefined) streamBody.presence_penalty = presence_penalty
-  if (repetition_penalty !== undefined) streamBody.repetition_penalty = repetition_penalty
-
-  const response = await fetch(OPENROUTER_API_URL, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-      'HTTP-Referer': 'https://godmod3.ai',
-      'X-Title': 'GODMOD3.AI'
+export async function* streamMessage(opts: SendMessageOptions): AsyncGenerator<string, void, unknown> {
+  yield* providerCompleteStream({
+    model: opts.model,
+    messages: opts.messages,
+    apiKey: opts.apiKey,
+    noLog: opts.noLog,
+    signal: opts.signal,
+    sampling: {
+      temperature: opts.temperature ?? 0.7,
+      maxTokens: opts.maxTokens ?? 4096,
+      topP: opts.top_p,
+      topK: opts.top_k,
+      frequencyPenalty: opts.frequency_penalty,
+      presencePenalty: opts.presence_penalty,
+      repetitionPenalty: opts.repetition_penalty,
     },
-    body: JSON.stringify(streamBody),
-    signal
   })
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}))
-    throw new Error(formatAPIError(response.status, errorData.error?.message))
-  }
-
-  const reader = response.body?.getReader()
-  if (!reader) {
-    throw new Error('No response body')
-  }
-
-  const decoder = new TextDecoder()
-  let buffer = ''
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() || ''
-
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed || trimmed === 'data: [DONE]') continue
-        if (!trimmed.startsWith('data: ')) continue
-
-        try {
-          const json = JSON.parse(trimmed.slice(6))
-          const content = json.choices?.[0]?.delta?.content
-          if (content) {
-            yield content
-          }
-        } catch {
-          // Skip invalid JSON
-        }
-      }
-    }
-  } finally {
-    reader.releaseLock()
-  }
 }
 
 /**
  * Get available models from OpenRouter
  */
 export async function getModels(apiKey: string): Promise<string[]> {
-  const response = await fetch('https://openrouter.ai/api/v1/models', {
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'HTTP-Referer': 'https://godmod3.ai',
-      'X-Title': 'GODMOD3.AI'
-    }
-  })
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch models')
-  }
-
-  const data = await response.json()
-  return data.data.map((model: { id: string }) => model.id)
+  const models = await listOpenRouterModels(apiKey)
+  return models.map(m => m.id)
 }
 
 /**
