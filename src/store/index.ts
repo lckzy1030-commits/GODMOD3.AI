@@ -175,9 +175,6 @@ export interface AppState {
   /** Whether a race is currently in progress */
   ultraplinianRacing: boolean
 
-  // Computed
-  currentConversation: Conversation | null
-
   // Actions
   setTheme: (theme: Theme) => void
   setApiKey: (key: string) => void
@@ -345,6 +342,14 @@ const defaultSTMModules: STMModule[] = [
   }
 ]
 
+// Derived state must be read through a selector: a getter on the state object
+// is evaluated once by zustand's Object.assign merge and then frozen.
+export function selectCurrentConversation(
+  state: Pick<AppState, 'conversations' | 'currentConversationId'>
+): Conversation | null {
+  return state.conversations.find(c => c.id === state.currentConversationId) || null
+}
+
 export const useStore = create<AppState>()(
   persist(
     (set, get) => ({
@@ -416,12 +421,6 @@ export const useStore = create<AppState>()(
       ultraplinianModelsResponded: 0,
       ultraplinianModelsTotal: 0,
       ultraplinianRacing: false,
-
-      // Computed getter
-      get currentConversation() {
-        const state = get()
-        return state.conversations.find(c => c.id === state.currentConversationId) || null
-      },
 
       // Actions
       setTheme: (theme) => set({ theme }),

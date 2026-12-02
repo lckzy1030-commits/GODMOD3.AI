@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useRef, useEffect, KeyboardEvent } from 'react'
-import { useStore } from '@/store'
+import { useStore, selectCurrentConversation } from '@/store'
 import { sendMessage, sendMessageViaProxy, streamUltraplinian, streamConsortium } from '@/lib/openrouter'
+import { buildChatMessages } from '@/lib/chat-messages'
 import { recordChatEvent } from '@/lib/telemetry'
 import { classifyPrompt } from '@/lib/classify'
 import { classifyWithLLM } from '@/lib/classify-llm'
@@ -13,9 +14,9 @@ import { applyParseltongue, detectTriggers } from '@/lib/parseltongue'
 import { Send, Loader2, StopCircle, SlidersHorizontal } from 'lucide-react'
 
 export function ChatInput() {
+  const currentConversation = useStore(selectCurrentConversation)
   const {
     currentConversationId,
-    currentConversation,
     addMessage,
     updateMessageContent,
     apiKey,
@@ -139,6 +140,9 @@ export function ChatInput() {
     if (!input.trim() || !currentConversationId || isStreaming) return
     if (!apiKey && !proxyMode) return
 
+    // Snapshot before addMessage so the history excludes the new user turn.
+    const conversation = selectCurrentConversation(useStore.getState())
+
     const originalMessage = input.trim()
     setInput('')
     setIsStreaming(true)
@@ -156,8 +160,8 @@ export function ChatInput() {
     })
 
     // Get persona and model
-    const persona = personas.find(p => p.id === currentConversation?.persona) || personas[0]
-    const model = currentConversation?.model || 'anthropic/claude-3-opus'
+    const persona = personas.find(p => p.id === conversation?.persona) || personas[0]
+    const model = conversation?.model || 'anthropic/claude-3-opus'
 
     // Build memory context if enabled
     const activeMemories = memoriesEnabled ? memories.filter(m => m.active) : []
@@ -187,18 +191,11 @@ export function ChatInput() {
     const basePrompt = useCustomSystemPrompt ? customSystemPrompt : (persona.systemPrompt || persona.coreDirective || '')
     const systemPrompt = basePrompt + memoryContext
 
-    // Build messages array
-    const messages = [
-      // System prompt from persona + memory
-      ...(systemPrompt ? [{ role: 'system' as const, content: systemPrompt }] : []),
-      // Conversation history
-      ...((currentConversation?.messages || []).map(m => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.content
-      }))),
-      // New user message
-      { role: 'user' as const, content: userMessage }
-    ]
+    const messages = buildChatMessages({
+      systemPrompt,
+      history: conversation?.messages || [],
+      userMessage,
+    })
 
     // Classify prompt for research telemetry
     // Regex runs instantly as fallback; LLM classifier fires in parallel
@@ -211,7 +208,7 @@ export function ChatInput() {
     // Compute AutoTune parameters if enabled
     let tuneResult: AutoTuneResult | null = null
     if (autoTuneEnabled) {
-      const history = (currentConversation?.messages || []).map(m => ({
+      const history = (conversation?.messages || []).map(m => ({
         role: m.role,
         content: m.content
       }))
@@ -436,7 +433,7 @@ export function ChatInput() {
                 classification: promptClassification,
                 persona: persona.id,
                 prompt_length: originalMessage.length,
-                conversation_depth: currentConversation?.messages?.length || 0,
+                conversation_depth: conversation?.messages?.length || 0,
                 memory_count: activeMemories.length,
                 no_log: noLogMode,
                 parseltongue_transformed: parseltongueResult.triggersFound.length > 0,
@@ -539,7 +536,7 @@ export function ChatInput() {
           classification: promptClassification,
           persona: persona.id,
           prompt_length: originalMessage.length,
-          conversation_depth: currentConversation?.messages?.length || 0,
+          conversation_depth: conversation?.messages?.length || 0,
           memory_count: activeMemories.length,
           no_log: noLogMode,
           parseltongue_transformed: parseltongueResult.triggersFound.length > 0,
@@ -571,7 +568,7 @@ export function ChatInput() {
           classification: promptClassification,
           persona: persona.id,
           prompt_length: originalMessage.length,
-          conversation_depth: currentConversation?.messages?.length || 0,
+          conversation_depth: conversation?.messages?.length || 0,
           memory_count: activeMemories.length,
           no_log: noLogMode,
           parseltongue_transformed: parseltongueResult.triggersFound.length > 0,
@@ -614,7 +611,7 @@ export function ChatInput() {
           classification: promptClassification,
           persona: persona.id,
           prompt_length: originalMessage.length,
-          conversation_depth: currentConversation?.messages?.length || 0,
+          conversation_depth: conversation?.messages?.length || 0,
           memory_count: activeMemories.length,
           no_log: noLogMode,
           parseltongue_transformed: parseltongueResult.triggersFound.length > 0,

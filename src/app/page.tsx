@@ -5,14 +5,14 @@ import { Sidebar } from '@/components/Sidebar'
 import { ChatArea } from '@/components/ChatArea'
 import { SettingsModal } from '@/components/SettingsModal'
 import { WelcomeScreen } from '@/components/WelcomeScreen'
-import { useStore } from '@/store'
+import { useStore, selectCurrentConversation } from '@/store'
 import { useEasterEggs } from '@/hooks/useEasterEggs'
 import { useApiAutoDetect } from '@/hooks/useApiAutoDetect'
 
 export default function Home() {
+  const currentConversation = useStore(selectCurrentConversation)
   const {
     theme,
-    currentConversation,
     showSettings,
     setShowSettings,
     apiKey,

@@ -1,14 +1,15 @@
 'use client'
 
 import { useRef, useEffect, useState, useCallback } from 'react'
-import { useStore } from '@/store'
+import { useStore, selectCurrentConversation } from '@/store'
 import { ChatMessage } from './ChatMessage'
 import { ChatInput } from './ChatInput'
 import { ArrowDown, Droplets, Hash } from 'lucide-react'
 
 export function ChatArea() {
+  const currentConversation = useStore(selectCurrentConversation)
   const {
-    currentConversation, personas, currentPersona,
+    personas, currentPersona,
     liquidResponseEnabled, setLiquidResponseEnabled,
     promptsTried,
     ultraplinianEnabled, consortiumEnabled,
