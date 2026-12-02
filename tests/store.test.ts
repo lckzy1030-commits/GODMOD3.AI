@@ -6,6 +6,8 @@ import { buildChatMessages } from '../src/lib/chat-messages'
 
 beforeEach(() => {
   useStore.getState().clearConversations()
+  useStore.getState().setPreferredProvider('openrouter')
+  useStore.getState().setDefaultModel('anthropic/claude-opus-4.6')
 })
 
 test('a new conversation is immediately the current conversation', () => {
@@ -79,6 +81,24 @@ test('the model receives the prior turns of the current conversation, in order',
     { role: 'assistant', content: 'R1' },
     { role: 'user', content: 'Q2' },
   ])
+})
+
+test('preferredProvider changes defaultModel for new chats only', () => {
+  const existing = useStore.getState().createConversation()
+  assert.equal(selectCurrentConversation(useStore.getState())?.model, 'anthropic/claude-opus-4.6')
+  useStore.getState().setPreferredProvider('ollama')
+  assert.equal(useStore.getState().conversations.find(c => c.id === existing)?.model, 'anthropic/claude-opus-4.6')
+  const next = useStore.getState().createConversation()
+  assert.equal(selectCurrentConversation(useStore.getState())?.id, next)
+  assert.equal(selectCurrentConversation(useStore.getState())?.model, 'ollama:dolphin-llama3:8b')
+})
+
+test('setConversationModel updates only that conversation', () => {
+  const a = useStore.getState().createConversation()
+  const b = useStore.getState().createConversation()
+  useStore.getState().setConversationModel(b, 'ollama:llama3')
+  assert.equal(useStore.getState().conversations.find(c => c.id === a)?.model, 'anthropic/claude-opus-4.6')
+  assert.equal(useStore.getState().conversations.find(c => c.id === b)?.model, 'ollama:llama3')
 })
 
 test('buildChatMessages omits an empty system prompt', () => {

@@ -212,10 +212,20 @@ function TabButton({
 }
 
 function APIKeyTab() {
-  const { apiKey, setApiKey } = useStore()
+  const {
+    apiKey, setApiKey,
+    preferredProvider, setPreferredProvider,
+    ultraplinianApiUrl, ultraplinianApiKey,
+  } = useStore()
   const [showKey, setShowKey] = useState(false)
   const [localKey, setLocalKey] = useState(apiKey)
   const [saved, setSaved] = useState(false)
+  const [ollamaStatus, setOllamaStatus] = useState<{
+    loading: boolean
+    available?: boolean
+    models?: string[]
+    error?: string
+  }>({ loading: false })
 
   const handleBlur = () => {
     if (localKey !== apiKey) {
@@ -224,6 +234,36 @@ function APIKeyTab() {
       setTimeout(() => setSaved(false), 2000)
     }
   }
+
+  useEffect(() => {
+    if (!ultraplinianApiUrl || !ultraplinianApiKey) {
+      setOllamaStatus({ loading: false, available: false, error: 'Configure the GODMOD3 API URL and key first (ULTRAPLINIAN tab).' })
+      return
+    }
+    let cancelled = false
+    setOllamaStatus({ loading: true })
+    fetch(`${ultraplinianApiUrl.replace(/\/$/, '')}/v1/providers`, {
+      headers: { Authorization: `Bearer ${ultraplinianApiKey}` },
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(res.status === 401 ? 'GODMOD3 API key rejected' : `HTTP ${res.status}`)
+        return res.json()
+      })
+      .then((body) => {
+        if (cancelled) return
+        const ollama = (body.providers || []).find((p: any) => p.id === 'ollama')
+        setOllamaStatus({
+          loading: false,
+          available: !!ollama?.available,
+          models: ollama?.models,
+          error: ollama?.error?.message,
+        })
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setOllamaStatus({ loading: false, available: false, error: err.message })
+      })
+    return () => { cancelled = true }
+  }, [ultraplinianApiUrl, ultraplinianApiKey])
 
   return (
     <div className="space-y-4">
@@ -273,6 +313,36 @@ function APIKeyTab() {
       <p className="text-xs theme-secondary">
         Changes are saved automatically when you click away.
       </p>
+
+      <div className="border-t border-theme-primary pt-4 space-y-3">
+        <h3 className="text-lg font-semibold">Local models (Ollama)</h3>
+        <p className="text-sm theme-secondary">
+          Ollama is reached by the API server process, never by this browser.
+          <code className="mx-1">localhost</code> is the machine running Node.
+          Existing chats keep their model; this preference only applies to new conversations.
+        </p>
+        <div className="flex gap-2">
+          <button
+            onClick={() => setPreferredProvider('openrouter')}
+            className={`px-3 py-2 text-sm rounded-lg border ${preferredProvider === 'openrouter' ? 'border-theme-primary bg-theme-accent' : 'border-theme-primary/40'}`}
+          >
+            OpenRouter
+          </button>
+          <button
+            onClick={() => setPreferredProvider('ollama')}
+            className={`px-3 py-2 text-sm rounded-lg border ${preferredProvider === 'ollama' ? 'border-theme-primary bg-theme-accent' : 'border-theme-primary/40'}`}
+          >
+            Ollama
+          </button>
+        </div>
+        <p className="text-xs theme-secondary">
+          {ollamaStatus.loading && 'Checking Ollama on the API host…'}
+          {!ollamaStatus.loading && ollamaStatus.available && (
+            <>Reachable. {ollamaStatus.models?.length ? ollamaStatus.models.join(', ') : 'No tags listed yet — run ollama pull.'}</>
+          )}
+          {!ollamaStatus.loading && !ollamaStatus.available && (ollamaStatus.error || 'Ollama is not reachable on the API host.')}
+        </p>
+      </div>
     </div>
   )
 }
@@ -2132,6 +2202,7 @@ function DataTab() {
       // Settings
       theme: store.theme,
       defaultModel: store.defaultModel,
+      preferredProvider: store.preferredProvider,
       currentPersona: store.currentPersona,
       apiKey: store.apiKey,
       // Features

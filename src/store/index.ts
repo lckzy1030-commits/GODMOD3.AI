@@ -78,6 +78,8 @@ export interface Memory {
   active: boolean // can be toggled on/off without deleting
 }
 
+export type PreferredProvider = 'openrouter' | 'ollama'
+
 export type PlanTier = 'free' | 'pro' | 'enterprise'
 
 export interface TierInfo {
@@ -100,6 +102,8 @@ export interface AppState {
   theme: Theme
   apiKey: string
   defaultModel: string
+  /** Preference for *new* chats only. Existing conversations keep their `model`. */
+  preferredProvider: PreferredProvider
   conversations: Conversation[]
   currentConversationId: string | null
   isHydrated: boolean
@@ -179,6 +183,8 @@ export interface AppState {
   setTheme: (theme: Theme) => void
   setApiKey: (key: string) => void
   setDefaultModel: (model: string) => void
+  setPreferredProvider: (provider: PreferredProvider) => void
+  setConversationModel: (conversationId: string, model: string) => void
   setShowSettings: (show: boolean) => void
   setShowMagic: (show: boolean) => void
   setSidebarOpen: (open: boolean) => void
@@ -357,6 +363,7 @@ export const useStore = create<AppState>()(
       theme: 'matrix',
       apiKey: '',
       defaultModel: 'anthropic/claude-opus-4.6',
+      preferredProvider: 'openrouter' as PreferredProvider,
       conversations: [],
       currentConversationId: null,
       isHydrated: false,
@@ -425,7 +432,24 @@ export const useStore = create<AppState>()(
       // Actions
       setTheme: (theme) => set({ theme }),
       setApiKey: (apiKey) => set({ apiKey }),
-      setDefaultModel: (defaultModel) => set({ defaultModel }),
+      setDefaultModel: (defaultModel) => set({
+        defaultModel,
+        preferredProvider: defaultModel.startsWith('ollama:') ? 'ollama' : 'openrouter',
+      }),
+      setPreferredProvider: (preferredProvider) => {
+        const state = get()
+        const defaultModel = preferredProvider === 'ollama'
+          ? (state.defaultModel.startsWith('ollama:') ? state.defaultModel : 'ollama:dolphin-llama3:8b')
+          : (state.defaultModel.startsWith('ollama:') ? 'anthropic/claude-opus-4.6' : state.defaultModel)
+        set({ preferredProvider, defaultModel })
+      },
+      setConversationModel: (conversationId, model) => set((state) => ({
+        conversations: state.conversations.map(c =>
+          c.id === conversationId ? { ...c, model, updatedAt: Date.now() } : c
+        ),
+        defaultModel: model,
+        preferredProvider: model.startsWith('ollama:') ? 'ollama' : 'openrouter',
+      })),
       setShowSettings: (showSettings) => set({ showSettings }),
       setShowMagic: (showMagic) => set({ showMagic }),
       setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
@@ -715,7 +739,7 @@ export const useStore = create<AppState>()(
         const next: Record<string, unknown> = {}
         // stmModules excluded: transformer functions can't be serialized/deserialized
         const allowed = [
-          'conversations', 'currentConversationId', 'theme', 'defaultModel',
+          'conversations', 'currentConversationId', 'theme', 'defaultModel', 'preferredProvider',
           'currentPersona', 'apiKey', 'autoTuneEnabled', 'autoTuneStrategy',
           'autoTuneOverrides', 'feedbackState', 'parseltongueConfig',
           'memories', 'memoriesEnabled', 'customSystemPrompt', 'useCustomSystemPrompt',
@@ -739,6 +763,7 @@ export const useStore = create<AppState>()(
         showMagic: state.showMagic,
         apiKey: state.apiKey,
         defaultModel: state.defaultModel,
+        preferredProvider: state.preferredProvider,
         conversations: state.conversations,
         currentConversationId: state.currentConversationId,
         currentPersona: state.currentPersona,

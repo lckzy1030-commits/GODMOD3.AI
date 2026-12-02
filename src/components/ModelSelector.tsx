@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
-import { useStore } from '@/store'
+import { useEffect, useState } from 'react'
+import { useStore, selectCurrentConversation } from '@/store'
 import { ChevronDown, Sparkles } from 'lucide-react'
+import { isOllamaModel } from '@/lib/providers/parse-model'
 
 interface ModelInfo {
   id: string
@@ -406,10 +407,63 @@ const MODELS: ModelInfo[] = [
 ]
 
 export function ModelSelector() {
-  const { defaultModel, setDefaultModel } = useStore()
+  const currentConversation = useStore(selectCurrentConversation)
+  const {
+    defaultModel,
+    setDefaultModel,
+    setConversationModel,
+    ultraplinianApiUrl,
+    ultraplinianApiKey,
+    preferredProvider,
+  } = useStore()
   const [isOpen, setIsOpen] = useState(false)
+  const [ollamaModels, setOllamaModels] = useState<ModelInfo[]>([])
 
-  const activeModel = MODELS.find(m => m.id === defaultModel) || MODELS[0]
+  const selectedId = currentConversation?.model || defaultModel
+
+  useEffect(() => {
+    if (!ultraplinianApiUrl || !ultraplinianApiKey) {
+      setOllamaModels([])
+      return
+    }
+    let cancelled = false
+    fetch(`${ultraplinianApiUrl.replace(/\/$/, '')}/v1/providers`, {
+      headers: { Authorization: `Bearer ${ultraplinianApiKey}` },
+    })
+      .then(res => res.ok ? res.json() : null)
+      .then(body => {
+        if (cancelled || !body) return
+        const ollama = (body.providers || []).find((p: any) => p.id === 'ollama')
+        const ids: string[] = ollama?.models?.length
+          ? ollama.models
+          : (ollama ? ['ollama:dolphin-llama3:8b'] : [])
+        setOllamaModels(ids.map((id: string) => ({
+          id,
+          name: id.replace(/^ollama:/, ''),
+          provider: 'Ollama',
+          description: 'Local model on the API host',
+          context: 'local',
+        })))
+      })
+      .catch(() => { if (!cancelled) setOllamaModels([]) })
+    return () => { cancelled = true }
+  }, [ultraplinianApiUrl, ultraplinianApiKey])
+
+  const fallbackOllama: ModelInfo[] = preferredProvider === 'ollama' && ollamaModels.length === 0
+    ? [{ id: 'ollama:dolphin-llama3:8b', name: 'dolphin-llama3:8b', provider: 'Ollama', description: 'Local model on the API host', context: 'local' }]
+    : []
+  const catalog = [...MODELS, ...ollamaModels, ...fallbackOllama]
+  const extra = isOllamaModel(selectedId) && !catalog.some(m => m.id === selectedId)
+    ? [{ id: selectedId, name: selectedId.replace(/^ollama:/, ''), provider: 'Ollama', description: 'Local model', context: 'local' }]
+    : []
+  const allModels = [...extra, ...catalog]
+  const activeModel = allModels.find(m => m.id === selectedId) || MODELS[0]
+
+  const pick = (id: string) => {
+    if (currentConversation) setConversationModel(currentConversation.id, id)
+    else setDefaultModel(id)
+    setIsOpen(false)
+  }
 
   return (
     <div className="relative">
@@ -440,16 +494,13 @@ export function ModelSelector() {
             bg-theme-dim border border-theme-primary rounded-lg
             shadow-lg max-h-80 overflow-y-auto"
           >
-            {MODELS.map((model) => (
+            {allModels.map((model) => (
               <button
                 key={model.id}
-                onClick={() => {
-                  setDefaultModel(model.id)
-                  setIsOpen(false)
-                }}
+                onClick={() => pick(model.id)}
                 className={`w-full flex items-start gap-3 px-3 py-3 text-left
                   hover:bg-theme-accent transition-colors
-                  ${defaultModel === model.id ? 'bg-theme-accent' : ''}`}
+                  ${selectedId === model.id ? 'bg-theme-accent' : ''}`}
               >
                 <Sparkles className="w-4 h-4 mt-0.5 theme-secondary" />
                 <div className="flex-1 min-w-0">

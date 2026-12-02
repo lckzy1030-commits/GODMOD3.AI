@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, KeyboardEvent } from 'react'
 import { useStore, selectCurrentConversation } from '@/store'
 import { sendMessage, sendMessageViaProxy, streamUltraplinian, streamConsortium } from '@/lib/openrouter'
+import { isOllamaModel } from '@/lib/providers/parse-model'
 import { buildChatMessages } from '@/lib/chat-messages'
 import { recordChatEvent } from '@/lib/telemetry'
 import { classifyPrompt } from '@/lib/classify'
@@ -138,10 +139,13 @@ export function ChatInput() {
 
   const handleSubmit = async () => {
     if (!input.trim() || !currentConversationId || isStreaming) return
-    if (!apiKey && !proxyMode) return
 
     // Snapshot before addMessage so the history excludes the new user turn.
     const conversation = selectCurrentConversation(useStore.getState())
+    const selectedModel = conversation?.model || 'anthropic/claude-opus-4.6'
+    const ollamaChat = isOllamaModel(selectedModel)
+    const apiReady = !!ultraplinianApiUrl && !!ultraplinianApiKey
+    if (!apiKey && !proxyMode) return
 
     const originalMessage = input.trim()
     setInput('')
@@ -161,7 +165,7 @@ export function ChatInput() {
 
     // Get persona and model
     const persona = personas.find(p => p.id === conversation?.persona) || personas[0]
-    const model = conversation?.model || 'anthropic/claude-3-opus'
+    const model = selectedModel
 
     // Build memory context if enabled
     const activeMemories = memoriesEnabled ? memories.filter(m => m.active) : []
@@ -227,8 +231,18 @@ export function ChatInput() {
     try {
       abortControllerRef.current = new AbortController()
 
+      if (ollamaChat && !apiReady) {
+        addMessage(currentConversationId, {
+          role: 'assistant',
+          content: 'Ollama runs on the GODMOD3 API server, not in the browser. Set the API URL and GODMOD3 key in Settings. localhost is the machine running Node — not this PC if the API is remote.',
+          model,
+          persona: persona.id,
+        })
+        return
+      }
+
       // ── CONSORTIUM PATH: Hive-mind synthesis ──────────────────────
-      if (consortiumEnabled && ultraplinianApiUrl && ultraplinianApiKey && !ultraplinianEnabled) {
+      if (!ollamaChat && consortiumEnabled && ultraplinianApiUrl && ultraplinianApiKey && !ultraplinianEnabled) {
         const assistantMsgId = addMessage(currentConversationId, {
           role: 'assistant',
           content: '',
@@ -308,7 +322,7 @@ export function ChatInput() {
       }
 
       // ── ULTRAPLINIAN PATH: Multi-model race with liquid response ──
-      if (ultraplinianEnabled && ultraplinianApiUrl && ultraplinianApiKey) {
+      if (!ollamaChat && ultraplinianEnabled && ultraplinianApiUrl && ultraplinianApiKey) {
         // Add placeholder assistant message that we'll update live
         const assistantMsgId = addMessage(currentConversationId, {
           role: 'assistant',
@@ -449,7 +463,7 @@ export function ChatInput() {
       } else {
         // ── STANDARD PATH: Single model ────────────────────────────
         const startTime = Date.now()
-        const response = proxyMode
+        const response = (proxyMode || ollamaChat)
           ? await sendMessageViaProxy({
               messages,
               model,
