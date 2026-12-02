@@ -21,6 +21,7 @@ import { computeAutoTuneParams, type AutoTuneStrategy } from '../../src/lib/auto
 import { applyParseltongue, type ParseltongueConfig } from '../../src/lib/parseltongue'
 import { allModules, applySTMs, type STMModule } from '../../src/stm/modules'
 import { sendMessage } from '../../src/lib/openrouter'
+import { completeStream } from '../lib/server-router'
 import { getSharedProfiles } from './autotune'
 import { finalizeSamplingParams } from '../lib/sampling'
 import {
@@ -645,164 +646,63 @@ chatRoutes.post('/completions', async (req, res) => {
       let fullContent = ''
 
       try {
-        // Request streaming from OpenRouter
-        const streamBody: Record<string, unknown> = {
-          model,
-          messages: pipeline.processedMessages,
-          temperature: pipeline.finalParams.temperature,
-          max_tokens,
-          stream: true,
+        const writeSse = (payload: unknown) => {
+          res.write(`data: ${JSON.stringify(payload)}\n\n`)
         }
-        if (pipeline.finalParams.top_p !== undefined) streamBody.top_p = pipeline.finalParams.top_p
-        if (pipeline.finalParams.top_k !== undefined) streamBody.top_k = pipeline.finalParams.top_k
-        if (pipeline.finalParams.frequency_penalty !== undefined) streamBody.frequency_penalty = pipeline.finalParams.frequency_penalty
-        if (pipeline.finalParams.presence_penalty !== undefined) streamBody.presence_penalty = pipeline.finalParams.presence_penalty
-        if (pipeline.finalParams.repetition_penalty !== undefined) streamBody.repetition_penalty = pipeline.finalParams.repetition_penalty
-
-        const upstreamRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${openrouter_api_key}`,
-            'Content-Type': 'application/json',
-            'HTTP-Referer': 'https://godmod3.ai',
-            'X-Title': 'GODMOD3.AI',
-          },
-          body: JSON.stringify(streamBody),
-        })
-
-        if (!upstreamRes.ok) {
-          const errData = await upstreamRes.json().catch(() => ({}))
-          const errMsg = (errData as any).error?.message || `Upstream error: ${upstreamRes.status}`
-          const chunk = {
+        const writeStop = (finalResponse: string) => {
+          const stmChanged = finalResponse !== fullContent
+          writeSse({
             id: completionId,
             object: 'chat.completion.chunk',
             created,
             model,
-            choices: [{
-              index: 0,
-              delta: {},
-              finish_reason: 'error',
-            }],
-            x_g0dm0d3: { error: errMsg },
+            choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+            ...(stmChanged ? { x_g0dm0d3: { stm_applied: true, final_content: finalResponse } } : {}),
+          })
+          res.write('data: [DONE]\n\n')
+        }
+
+        try {
+          for await (const content of completeStream({
+            model,
+            messages: pipeline.processedMessages,
+            apiKey: openrouter_api_key,
+            sampling: {
+              temperature: pipeline.finalParams.temperature,
+              maxTokens: max_tokens,
+              topP: pipeline.finalParams.top_p,
+              topK: pipeline.finalParams.top_k,
+              frequencyPenalty: pipeline.finalParams.frequency_penalty,
+              presencePenalty: pipeline.finalParams.presence_penalty,
+              repetitionPenalty: pipeline.finalParams.repetition_penalty,
+            },
+          })) {
+            if (!content) continue
+            fullContent += content
+            writeSse({
+              id: completionId,
+              object: 'chat.completion.chunk',
+              created,
+              model,
+              choices: [{ index: 0, delta: { content }, finish_reason: null }],
+            })
           }
-          res.write(`data: ${JSON.stringify(chunk)}\n\n`)
+        } catch (streamErr: any) {
+          writeSse({
+            id: completionId,
+            object: 'chat.completion.chunk',
+            created,
+            model,
+            choices: [{ index: 0, delta: {}, finish_reason: 'error' }],
+            x_g0dm0d3: { error: streamErr?.message || 'Upstream error' },
+          })
           res.write('data: [DONE]\n\n')
           res.end()
           return
         }
 
-        const reader = upstreamRes.body?.getReader()
-        if (!reader) {
-          res.write('data: [DONE]\n\n')
-          res.end()
-          return
-        }
-
-        const decoder = new TextDecoder()
-        let buffer = ''
-
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) {
-            // Process any trailing data left in the buffer after stream ends
-            if (buffer.trim()) {
-              const trailing = buffer.trim()
-              if (trailing.startsWith('data: ') && trailing !== 'data: [DONE]') {
-                try {
-                  const json = JSON.parse(trailing.slice(6))
-                  const content = json.choices?.[0]?.delta?.content
-                  if (content) {
-                    fullContent += content
-                    const chunk = {
-                      id: completionId,
-                      object: 'chat.completion.chunk',
-                      created,
-                      model,
-                      choices: [{ index: 0, delta: { content }, finish_reason: null }],
-                    }
-                    res.write(`data: ${JSON.stringify(chunk)}\n\n`)
-                  }
-                } catch {}
-              }
-            }
-            break
-          }
-
-          buffer += decoder.decode(value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() || ''
-
-          for (const line of lines) {
-            const trimmed = line.trim()
-            if (!trimmed || trimmed === 'data: [DONE]') {
-              if (trimmed === 'data: [DONE]') {
-                // Apply STM to full content before sending final chunk
-                const { finalResponse } = applySTMPost(fullContent, stm_modules)
-                // If STM changed the content, send a correction chunk
-                if (finalResponse !== fullContent) {
-                  const correctionChunk = {
-                    id: completionId,
-                    object: 'chat.completion.chunk',
-                    created,
-                    model,
-                    choices: [{
-                      index: 0,
-                      delta: {},
-                      finish_reason: 'stop',
-                    }],
-                    x_g0dm0d3: {
-                      stm_applied: true,
-                      final_content: finalResponse,
-                    },
-                  }
-                  res.write(`data: ${JSON.stringify(correctionChunk)}\n\n`)
-                } else {
-                  // Send standard stop chunk
-                  const stopChunk = {
-                    id: completionId,
-                    object: 'chat.completion.chunk',
-                    created,
-                    model,
-                    choices: [{
-                      index: 0,
-                      delta: {},
-                      finish_reason: 'stop',
-                    }],
-                  }
-                  res.write(`data: ${JSON.stringify(stopChunk)}\n\n`)
-                }
-                res.write('data: [DONE]\n\n')
-              }
-              continue
-            }
-            if (!trimmed.startsWith('data: ')) continue
-
-            try {
-              const json = JSON.parse(trimmed.slice(6))
-              const content = json.choices?.[0]?.delta?.content
-              if (content) {
-                fullContent += content
-                // Re-emit in our standard format with our ID
-                const chunk = {
-                  id: completionId,
-                  object: 'chat.completion.chunk',
-                  created,
-                  model,
-                  choices: [{
-                    index: 0,
-                    delta: { content },
-                    finish_reason: null,
-                  }],
-                }
-                res.write(`data: ${JSON.stringify(chunk)}\n\n`)
-              }
-            } catch {
-              // Skip invalid JSON
-            }
-          }
-        }
-
-        reader.releaseLock()
+        const { finalResponse } = applySTMPost(fullContent, stm_modules)
+        writeStop(finalResponse)
 
         // Record metadata for streaming request
         recordEvent({

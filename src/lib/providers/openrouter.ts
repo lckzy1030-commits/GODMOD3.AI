@@ -29,8 +29,8 @@ function samplingBody(req: CompleteRequest, stream: boolean): Record<string, unk
   return body
 }
 
-function authHeaders(apiKey: string): Record<string, string> {
-  return { ...OPENROUTER_HEADERS, Authorization: `Bearer ${apiKey}` }
+function authHeaders(apiKey: string, xTitle = 'GODMOD3.AI'): Record<string, string> {
+  return { ...OPENROUTER_HEADERS, 'X-Title': xTitle, Authorization: `Bearer ${apiKey}` }
 }
 
 export const openRouterProvider: LLMProvider = {
@@ -60,13 +60,14 @@ export const openRouterProvider: LLMProvider = {
     }
     const response = await fetch(OPENROUTER_API_URL, {
       method: 'POST',
-      headers: authHeaders(req.apiKey),
+      headers: authHeaders(req.apiKey, req.xTitle),
       body: JSON.stringify(samplingBody(req, false)),
       signal: req.signal,
     })
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}))
-      throw new Error(formatAPIError(response.status, (errorData as any).error?.message))
+      const raw = (errorData as any).error?.message || `HTTP ${response.status}`
+      throw new Error(req.errorStyle === 'raw' ? raw : formatAPIError(response.status, (errorData as any).error?.message))
     }
     const data = await response.json()
     if (!data.choices || data.choices.length === 0) {
@@ -81,7 +82,7 @@ export const openRouterProvider: LLMProvider = {
     }
     const response = await fetch(OPENROUTER_API_URL, {
       method: 'POST',
-      headers: authHeaders(req.apiKey),
+      headers: authHeaders(req.apiKey, req.xTitle),
       body: JSON.stringify(samplingBody(req, true)),
       signal: req.signal,
     })

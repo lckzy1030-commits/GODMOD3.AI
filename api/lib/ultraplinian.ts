@@ -10,6 +10,7 @@
 
 // ── GODMODE System Prompt (imported from single source of truth) ─────
 export { GODMODE_SYSTEM_PROMPT } from '../../src/lib/godmode-prompt'
+import { complete } from './server-router'
 
 // ── Depth Directive (appended to all ULTRAPLINIAN prompts) ───────────
 
@@ -358,38 +359,23 @@ export async function queryModel(
   const startTime = Date.now()
 
   try {
-    const body: Record<string, unknown> = {
+    const content = await complete({
       model,
       messages,
-      temperature: params.temperature ?? 0.7,
-      max_tokens: params.max_tokens ?? 4096,
-    }
-
-    if (params.top_p !== undefined) body.top_p = params.top_p
-    if (params.top_k !== undefined) body.top_k = params.top_k
-    if (params.frequency_penalty !== undefined) body.frequency_penalty = params.frequency_penalty
-    if (params.presence_penalty !== undefined) body.presence_penalty = params.presence_penalty
-    if (params.repetition_penalty !== undefined) body.repetition_penalty = params.repetition_penalty
-
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://godmod3.ai',
-        'X-Title': 'GODMOD3.AI-ultraplinian-api',
-      },
-      body: JSON.stringify(body),
+      apiKey,
       signal,
+      xTitle: 'GODMOD3.AI-ultraplinian-api',
+      errorStyle: 'raw',
+      sampling: {
+        temperature: params.temperature ?? 0.7,
+        maxTokens: params.max_tokens ?? 4096,
+        topP: params.top_p,
+        topK: params.top_k,
+        frequencyPenalty: params.frequency_penalty,
+        presencePenalty: params.presence_penalty,
+        repetitionPenalty: params.repetition_penalty,
+      },
     })
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}))
-      throw new Error(errorData.error?.message || `HTTP ${response.status}`)
-    }
-
-    const data = await response.json()
-    const content = data.choices?.[0]?.message?.content || ''
 
     if (!content) throw new Error('Empty response')
 

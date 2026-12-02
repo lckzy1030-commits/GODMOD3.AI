@@ -33,6 +33,10 @@ export interface CompleteRequest {
   noLog?: boolean
   /** OpenRouter API key. Required for the OpenRouter provider. */
   apiKey?: string
+  /** OpenRouter X-Title header. Defaults to GODMOD3.AI. */
+  xTitle?: string
+  /** OpenRouter: 'user' (default, formatAPIError) or 'raw' (HTTP body, used by queryModel). */
+  errorStyle?: 'user' | 'raw'
 }
 
 export interface ModelInfo {
