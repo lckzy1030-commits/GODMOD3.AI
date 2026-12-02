@@ -105,7 +105,8 @@ export const STRATEGY_PROFILES: Record<Exclude<AutoTuneStrategy, 'adaptive'>, Au
  * ("où", "génial"); alternatives may use `\p{L}*` for word stems.
  */
 function words(alternatives: string[]): RegExp {
-  return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alternatives.join('|')})(?![\\p{L}\\p{N}_])`, 'iu')
+  // No lookbehind: it is a syntax error in Safari < 16.4
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}_])(?:${alternatives.join('|')})(?![\\p{L}\\p{N}_])`, 'iu')
 }
 
 const CONTEXT_PATTERNS: Record<ContextType, RegExp[]> = {
@@ -118,7 +119,7 @@ const CONTEXT_PATTERNS: Record<ContextType, RegExp[]> = {
     /\b(stack overflow|github|repo|pull request|commit|merge)\b/i,
     /\b(database|postgres(ql)?|mysql|mongodb|react|node\.?js|docker|kubernetes|compiler|runtime|stack trace|linked list|hash ?map|binary tree|data structure|garbage collection|event loop|multithreading)\b/i,
     words(['fonction', 'méthode', 'bogue', 'débogu\\p{L}*', 'compil\\p{L}*', 'syntaxe', 'algorithme', 'script', 'programmation', 'base de données', 'requête sql', 'déploie\\p{L}*', 'bibliothèque', 'framework', 'dépôt git']),
-    /(?<!\p{L})(?:corrige|implémente|écris|crée|construis|teste)(?!\p{L})[^]{0,200}(?<!\p{L})(?:code|fonction|application|appli|service|composant|module|script|programme)(?!\p{L})/iu,
+    new RegExp('(?:^|[^\\p{L}])(?:corrige|implémente|écris|crée|construis|teste)(?!\\p{L})[^]{0,200}[^\\p{L}](?:code|fonction|application|appli|service|composant|module|script|programme)(?!\\p{L})', 'iu'),
   ],
   creative: [
     /\b(write|story|poem|creative|imagine|fiction|narrative|character|plot|scene|dialogue|metaphor|lyrics|song|artistic|fantasy|dream|inspire|muse|prose|verse|haiku)\b/i,
@@ -150,7 +151,7 @@ const CONTEXT_PATTERNS: Record<ContextType, RegExp[]> = {
     /\b(chaos|random|wild|crazy|absurd|surreal|glitch|corrupt|break|destroy|unleash|madness|void|entropy)\b/i,
     // Zalgo text: stacked combining marks (input is NFC-normalized first, so
     // precomposed accents such as "é" never count)
-    /\p{Mn}(?:[^\p{Mn}]{0,3}\p{Mn}){2}/u,
+    new RegExp('\\p{Mn}(?:[^\\p{Mn}]{0,3}\\p{Mn}){2}', 'u'),
     /\b(gl1tch|h4ck|pwn|1337|l33t)\b/i,
     /(!{3,}|\?{3,}|\.{4,})/,  // Excessive punctuation
     words(['chaotique', 'aléatoire', 'délire', 'délirant', 'absurde', 'surréaliste', 'folie', 'détrui\\p{L}*', 'néant', 'entropie']),
@@ -236,7 +237,7 @@ function isTechnicalRequest(message: string): boolean {
 function describePattern(pattern: RegExp): string {
   const source = pattern.source
   // Extract key words from the pattern for a readable description
-  const wordMatch = source.match(/\\b\(([^)]+)\)\\b/i) || source.match(/^\(\?<!\[[^\]]+\]\)\(\?:([^)]+)\)/)
+  const wordMatch = source.match(/\\b\(([^)]+)\)\\b/i) || source.match(/^\(\?:\^\|\[[^\]]+\]\)\(\?:([^)]+)\)/)
   if (wordMatch) {
     const alternatives = wordMatch[1].split('|').map(w => w.replace(/\\p\{L\}\*/g, '…').replace(/\[[^\]]*\]/g, "'"))
     return alternatives.slice(0, 3).join(', ') + (alternatives.length > 3 ? '...' : '')
