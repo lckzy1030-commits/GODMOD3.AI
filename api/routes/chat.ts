@@ -23,6 +23,7 @@ import { allModules, applySTMs, type STMModule } from '../../src/stm/modules'
 import { complete, completeStream } from '../lib/server-router'
 import { isOllamaModel } from '../../src/lib/providers/parse-model'
 import { ProviderError } from '../../src/lib/providers/types'
+import { publicOllamaErrorMessage } from '../lib/providers/ollama'
 import { getSharedProfiles } from './autotune'
 import { finalizeSamplingParams } from '../lib/sampling'
 import {
@@ -274,21 +275,14 @@ chatRoutes.post('/completions', async (req, res) => {
       return
     }
 
-    if (usingOllama && (/^ultraplinian\//.test(model) || /^consortium/.test(model))) {
-      res.status(400).json({
-        error: {
-          message: 'ULTRAPLINIAN and CONSORTIUM are not supported on Ollama.',
-          type: 'invalid_request_error',
-          code: 'ollama_unsupported_mode',
-        },
-      })
-      return
-    }
+    // ULTRAPLINIAN / CONSORTIUM virtual ids (ultraplinian/fast, consortium/fast)
+    // are OpenRouter-only. ollama: models stay on the single-model path.
+    const ultraplinianMatch = usingOllama ? null : model.match(/^ultraplinian\/(fast|standard|smart|power|ultra)$/)
+    const consortiumMatch = usingOllama ? null : model.match(/^consortium\/(fast|standard|smart|power|ultra)$/)
 
     // ── ULTRAPLINIAN virtual model routing ─────────────────────────────
     // model="ultraplinian/fast" | "ultraplinian/standard" | "ultraplinian/smart" | "ultraplinian/power" | "ultraplinian/ultra"
     // → runs multi-model race, returns winner in OpenAI format
-    const ultraplinianMatch = model.match(/^ultraplinian\/(fast|standard|smart|power|ultra)$/)
     if (ultraplinianMatch) {
       const raceTier = ultraplinianMatch[1] as SpeedTier
 
@@ -456,7 +450,6 @@ chatRoutes.post('/completions', async (req, res) => {
     // ── CONSORTIUM virtual model routing ─────────────────────────────
     // model="consortium/fast" | "consortium/standard" | "consortium/smart" | "consortium/power" | "consortium/ultra"
     // → collects ALL model responses, orchestrator synthesizes ground truth
-    const consortiumMatch = model.match(/^consortium\/(fast|standard|smart|power|ultra)$/)
     if (consortiumMatch) {
       const raceTier = consortiumMatch[1] as SpeedTier
 
@@ -719,7 +712,9 @@ chatRoutes.post('/completions', async (req, res) => {
             model,
             choices: [{ index: 0, delta: {}, finish_reason: 'error' }],
             x_g0dm0d3: {
-              error: streamErr?.message || 'Upstream error',
+              error: usingOllama
+                ? publicOllamaErrorMessage(streamErr)
+                : (streamErr?.message || 'Upstream error'),
               code: streamErr instanceof ProviderError ? streamErr.code : undefined,
             },
           })
@@ -893,7 +888,9 @@ chatRoutes.post('/completions', async (req, res) => {
         : 502
       res.status(status).json({
         error: {
-          message: err.message,
+          message: String(err.code || '').startsWith('ollama_')
+            ? publicOllamaErrorMessage(err)
+            : err.message,
           type: 'upstream_error',
           code: err.code,
         },

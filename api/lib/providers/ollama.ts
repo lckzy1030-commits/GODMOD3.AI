@@ -9,6 +9,14 @@ import { ProviderError, type CompleteRequest, type LLMProvider, type ModelInfo }
 
 export const DEFAULT_OLLAMA_HOST = 'http://127.0.0.1:11434'
 export const OLLAMA_TIMEOUT_MS = 120_000
+export const OLLAMA_STATUS_TTL_MS = 15_000
+export const OLLAMA_PUBLIC_UNAVAILABLE = 'Ollama is unavailable on the API server.'
+
+let statusCache: { at: number; value: Awaited<ReturnType<typeof probeOllamaStatus>> } | null = null
+
+export function resetOllamaStatusCache() {
+  statusCache = null
+}
 
 export function ollamaHost(): string {
   const raw = (process.env.OLLAMA_HOST || DEFAULT_OLLAMA_HOST).trim().replace(/\/$/, '')
@@ -16,13 +24,15 @@ export function ollamaHost(): string {
 }
 
 export class OllamaUnavailableError extends ProviderError {
+  readonly host: string
   constructor(host: string, cause?: unknown) {
-    super(
-      `Ollama is not reachable at the API server host (${host}). localhost is the machine running Node, not the browser. Set OLLAMA_HOST if Ollama listens elsewhere.`,
-      'ollama_unavailable',
-      cause,
-    )
+    super(OLLAMA_PUBLIC_UNAVAILABLE, 'ollama_unavailable', cause)
     this.name = 'OllamaUnavailableError'
+    this.host = host
+    console.error(
+      `[ollama] unreachable at ${host}`,
+      cause instanceof Error ? cause.message : cause ?? '',
+    )
   }
 }
 
@@ -111,7 +121,17 @@ async function readError(res: Response, model: string): Promise<never> {
   throw new ProviderError(text.slice(0, 200) || `Ollama HTTP ${res.status}`, 'ollama_error')
 }
 
-export async function ollamaStatus(): Promise<{
+/** Client-safe error text: never includes OLLAMA_HOST or the Node bind address. */
+export function publicOllamaErrorMessage(err: unknown): string {
+  if (err instanceof OllamaUnavailableError) return OLLAMA_PUBLIC_UNAVAILABLE
+  const msg = err instanceof Error ? err.message : String(err || 'Ollama error')
+  const host = ollamaHost()
+  if (host && msg.includes(host)) return OLLAMA_PUBLIC_UNAVAILABLE
+  if (msg.includes('11434') || /https?:\/\/[\w.-]+/i.test(msg)) return OLLAMA_PUBLIC_UNAVAILABLE
+  return msg
+}
+
+async function probeOllamaStatus(): Promise<{
   available: boolean
   host_configured: true
   models?: string[]
@@ -122,9 +142,28 @@ export async function ollamaStatus(): Promise<{
     return { available: true, host_configured: true, models: models.map(m => m.id) }
   } catch (err) {
     const code = err instanceof ProviderError ? err.code : 'ollama_unavailable'
-    const message = err instanceof Error ? err.message : 'Ollama unavailable'
-    return { available: false, host_configured: true, error: { code, message } }
+    if (!(err instanceof OllamaUnavailableError)) {
+      console.error('[ollama] status probe failed', err instanceof Error ? err.message : err)
+    }
+    return {
+      available: false,
+      host_configured: true,
+      error: { code, message: publicOllamaErrorMessage(err) },
+    }
   }
+}
+
+export async function ollamaStatus(): Promise<{
+  available: boolean
+  host_configured: true
+  models?: string[]
+  error?: { code: string; message: string }
+}> {
+  const now = Date.now()
+  if (statusCache && now - statusCache.at < OLLAMA_STATUS_TTL_MS) return statusCache.value
+  const value = await probeOllamaStatus()
+  statusCache = { at: now, value }
+  return value
 }
 
 export const ollamaProvider: LLMProvider = {

@@ -12,6 +12,7 @@ import cors from 'cors'
 import helmet from 'helmet'
 import { apiKeyAuth } from './middleware/auth'
 import { rateLimit } from './middleware/rateLimit'
+import { providersProbeLimit } from './middleware/providersProbeLimit'
 import { tierGate } from './middleware/tierGate'
 import { getPublisherStatus } from './lib/hf-publisher'
 import { chatRoutes } from './routes/chat'
@@ -92,7 +93,7 @@ export function createApp() {
   })
 
   // ── Authenticated ─────────────────────────────────────────────────────
-  app.get('/v1/providers', apiKeyAuth, rateLimit, async (_req, res) => {
+  app.get('/v1/providers', apiKeyAuth, providersProbeLimit, async (_req, res) => {
     const ollama = await ollamaStatus()
     res.json({
       providers: [

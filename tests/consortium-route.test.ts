@@ -50,6 +50,21 @@ const requestBody = (stream: boolean) => ({
   stream,
 })
 
+test('CONSORTIUM rejects ollama: model ids before calling OpenRouter', async () => {
+  openRouterBodies.length = 0
+  const res = await realFetch(`${baseUrl}/v1/consortium/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...requestBody(false),
+      model: 'ollama:dolphin-llama3:8b',
+    }),
+  })
+  assert.equal(res.status, 400)
+  assert.equal((await res.json()).error.code, 'ollama_unsupported_mode')
+  assert.equal(openRouterBodies.length, 0)
+})
+
 test('non-streaming CONSORTIUM runs AutoTune and Parseltongue without crashing', async () => {
   openRouterBodies.length = 0
   const res = await realFetch(`${baseUrl}/v1/consortium/completions`, {

@@ -49,6 +49,7 @@ import {
 import { getFeedbackStats } from '@/lib/autotune-feedback'
 import type { ObfuscationTechnique } from '@/lib/parseltongue'
 import { getAvailableTechniques, DEFAULT_TRIGGERS } from '@/lib/parseltongue'
+import { fetchProviderCatalog } from '@/lib/provider-catalog'
 
 interface SettingsModalProps {
   onClose: () => void
@@ -242,16 +243,10 @@ function APIKeyTab() {
     }
     let cancelled = false
     setOllamaStatus({ loading: true })
-    fetch(`${ultraplinianApiUrl.replace(/\/$/, '')}/v1/providers`, {
-      headers: { Authorization: `Bearer ${ultraplinianApiKey}` },
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(res.status === 401 ? 'GODMOD3 API key rejected' : `HTTP ${res.status}`)
-        return res.json()
-      })
+    fetchProviderCatalog(ultraplinianApiUrl, ultraplinianApiKey)
       .then((body) => {
         if (cancelled) return
-        const ollama = (body.providers || []).find((p: any) => p.id === 'ollama')
+        const ollama = (body?.providers || []).find((p: any) => p.id === 'ollama')
         setOllamaStatus({
           loading: false,
           available: !!ollama?.available,

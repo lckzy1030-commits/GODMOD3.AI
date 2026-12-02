@@ -5,6 +5,8 @@ import {
   OllamaUnavailableError,
   OllamaModelNotFoundError,
   DEFAULT_OLLAMA_HOST,
+  publicOllamaErrorMessage,
+  OLLAMA_PUBLIC_UNAVAILABLE,
 } from '../api/lib/providers/ollama'
 
 const realFetch = globalThis.fetch
@@ -89,9 +91,21 @@ test('completeStream yields across chunk boundaries (split JSON line)', async ()
 test('connection failure is OllamaUnavailableError, not an OpenRouter call', async () => {
   mockFetch(() => { throw new TypeError('fetch failed') })
   await assert.rejects(() => ollamaProvider.complete(req), (err: unknown) => {
-    return err instanceof OllamaUnavailableError && err.code === 'ollama_unavailable'
+    return err instanceof OllamaUnavailableError
+      && err.code === 'ollama_unavailable'
+      && err.message === OLLAMA_PUBLIC_UNAVAILABLE
+      && !err.message.includes('11434')
   })
   assert.ok(calls[0].url.startsWith(DEFAULT_OLLAMA_HOST))
+})
+
+test('publicOllamaErrorMessage never includes OLLAMA_HOST', () => {
+  process.env.OLLAMA_HOST = 'http://10.0.0.8:11434'
+  const err = new OllamaUnavailableError(process.env.OLLAMA_HOST)
+  const text = publicOllamaErrorMessage(err)
+  assert.equal(text, OLLAMA_PUBLIC_UNAVAILABLE)
+  assert.ok(!text.includes('192.0.2.8'))
+  assert.ok(!text.includes('11434'))
 })
 
 test('404 is OllamaModelNotFoundError', async () => {

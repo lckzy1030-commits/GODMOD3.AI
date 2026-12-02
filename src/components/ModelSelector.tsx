@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useStore, selectCurrentConversation } from '@/store'
 import { ChevronDown, Sparkles } from 'lucide-react'
 import { isOllamaModel } from '@/lib/providers/parse-model'
+import { fetchProviderCatalog } from '@/lib/provider-catalog'
 
 interface ModelInfo {
   id: string
@@ -427,10 +428,7 @@ export function ModelSelector() {
       return
     }
     let cancelled = false
-    fetch(`${ultraplinianApiUrl.replace(/\/$/, '')}/v1/providers`, {
-      headers: { Authorization: `Bearer ${ultraplinianApiKey}` },
-    })
-      .then(res => res.ok ? res.json() : null)
+    fetchProviderCatalog(ultraplinianApiUrl, ultraplinianApiKey)
       .then(body => {
         if (cancelled || !body) return
         const ollama = (body.providers || []).find((p: any) => p.id === 'ollama')

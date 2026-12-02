@@ -48,6 +48,7 @@ import {
   type ConsortiumResponse,
 } from '../lib/consortium'
 import { addEntry } from '../lib/dataset'
+import { isOllamaModel } from '../../src/lib/providers/parse-model'
 import { recordEvent, categorizeError } from '../lib/metadata'
 
 export const consortiumRoutes = Router()
@@ -93,6 +94,17 @@ consortiumRoutes.post('/completions', async (req, res) => {
     // ── Validate ──────────────────────────────────────────────────────
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
       res.status(400).json({ error: 'messages (array) is required and must not be empty' })
+      return
+    }
+
+    if (typeof req.body?.model === 'string' && isOllamaModel(req.body.model)) {
+      res.status(400).json({
+        error: {
+          message: 'CONSORTIUM is not supported on Ollama. Use an OpenRouter model id or omit model.',
+          type: 'invalid_request_error',
+          code: 'ollama_unsupported_mode',
+        },
+      })
       return
     }
 

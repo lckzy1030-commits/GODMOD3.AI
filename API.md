@@ -46,7 +46,7 @@ Rate limit headers are returned on every response:
 
 ### `GET /v1/providers`
 
-Requires GODMOD3 auth. Reports OpenRouter (server key present or not) and Ollama reachability on the **API host**. `localhost` / `127.0.0.1` is the machine running Node, not the browser. The JSON never includes `OLLAMA_HOST`.
+Requires GODMOD3 auth. Reports OpenRouter (server key present or not) and Ollama reachability on the **API host**. `localhost` / `127.0.0.1` is the machine running Node, not the browser. The JSON never includes `OLLAMA_HOST` or the bind address: if Ollama is down the error is the generic `Ollama is unavailable on the API server.` Details stay in server logs. Status is cached ~15s on the server. This route uses its own per-minute probe limit and does **not** consume the free-tier lifetime chat quota.
 
 Ollama models use the `ollama:` prefix (`ollama:dolphin-llama3:8b`). They do not need `OPENROUTER_API_KEY`. The API converts Ollama NDJSON into OpenAI SSE (`data: {"object":"chat.completion.chunk",...}` then `data: [DONE]`). A stream error is an SSE chunk with `x_g0dm0d3.error` — it does not start a second OpenRouter generation.
 
