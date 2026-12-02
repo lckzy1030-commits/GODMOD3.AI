@@ -91,6 +91,10 @@ const MAX_ENTRIES = 10000 // Cap to prevent unbounded memory growth
 // instead of copying the entire array on each snapshot.
 let datasetFlushIndex = 0
 
+// Ids of the last snapshot handed to the HF publisher. clear(n) consumes
+// these by id so a delete between snapshot and clear cannot skip a later entry.
+let pendingSnapshotIds: string[] | null = null
+
 // Entry id -> hashed API key of the contributor (req.apiKeyId). Kept outside
 // DatasetEntry so it can never reach exports or the published dataset.
 const entryOwners = new Map<string, string>()
@@ -99,18 +103,41 @@ function forgetOwners(entries: DatasetEntry[]) {
   for (const entry of entries) entryOwners.delete(entry.id)
 }
 
+function compactIfNeeded() {
+  // Compact the published prefix only while unpublished entries remain:
+  // slicing at index === length would drop the whole buffer.
+  if (datasetFlushIndex > 0 && datasetFlushIndex < dataset.length && datasetFlushIndex > dataset.length / 2) {
+    forgetOwners(dataset.slice(0, datasetFlushIndex))
+    dataset = dataset.slice(datasetFlushIndex)
+    datasetFlushIndex = 0
+  }
+}
+
+function snapshotUnpublished(): DatasetEntry[] {
+  const unpublished = dataset.slice(datasetFlushIndex)
+  pendingSnapshotIds = unpublished.map(e => e.id)
+  return unpublished
+}
+
+function markPublished(count: number) {
+  const ids = pendingSnapshotIds
+  pendingSnapshotIds = null
+  if (!ids || ids.length === 0 || count <= 0) return
+
+  const consume = new Set(ids.slice(0, count))
+  let seen = 0
+  while (datasetFlushIndex < dataset.length && seen < consume.size) {
+    if (!consume.has(dataset[datasetFlushIndex].id)) break
+    seen++
+    datasetFlushIndex++
+  }
+  compactIfNeeded()
+}
+
 // Register with HF publisher so it can snapshot/clear our buffer
 registerDatasetStore({
-  snapshot: () => dataset.slice(datasetFlushIndex),
-  clear: (count: number) => {
-    datasetFlushIndex += count
-    // Compact the array when more than half has been drained to free memory
-    if (datasetFlushIndex > dataset.length / 2) {
-      forgetOwners(dataset.slice(0, datasetFlushIndex))
-      dataset = dataset.slice(datasetFlushIndex)
-      datasetFlushIndex = 0
-    }
-  },
+  snapshot: snapshotUnpublished,
+  clear: markPublished,
 })
 
 // ── Public API ───────────────────────────────────────────────────────
@@ -131,8 +158,14 @@ export function addEntry(entry: Omit<DatasetEntry, 'id' | 'timestamp'>, ownerId?
 
   // Evict oldest entries if over cap (fallback if HF not configured or failed)
   if (dataset.length > MAX_ENTRIES) {
-    forgetOwners(dataset.slice(0, dataset.length - MAX_ENTRIES))
-    dataset = dataset.slice(dataset.length - MAX_ENTRIES)
+    const drop = dataset.length - MAX_ENTRIES
+    forgetOwners(dataset.slice(0, drop))
+    dataset = dataset.slice(drop)
+    datasetFlushIndex = Math.max(0, datasetFlushIndex - drop)
+    if (pendingSnapshotIds) {
+      const remaining = new Set(dataset.map(e => e.id))
+      pendingSnapshotIds = pendingSnapshotIds.filter(id => remaining.has(id))
+    }
   }
 
   return id
@@ -159,7 +192,30 @@ export function deleteEntry(id: string, requesterId: string | undefined): boolea
   if (!requesterId || entryOwners.get(id) !== requesterId) return false
   dataset.splice(idx, 1)
   entryOwners.delete(id)
+  if (idx < datasetFlushIndex) datasetFlushIndex--
   return true
+}
+
+/** Unpublished entries the HF publisher would upload. Also records their ids for clear(n). */
+export function snapshotForPublish(): DatasetEntry[] {
+  return snapshotUnpublished()
+}
+
+/** Marks the first `count` ids of the last snapshot as published. */
+export function clearPublished(count: number) {
+  markPublished(count)
+}
+
+export function getFlushIndex(): number {
+  return datasetFlushIndex
+}
+
+/** Test-only: empty the in-memory dataset. */
+export function resetDataset() {
+  dataset = []
+  datasetFlushIndex = 0
+  pendingSnapshotIds = null
+  entryOwners.clear()
 }
 
 export function getDataset(): DatasetEntry[] {
