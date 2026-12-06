@@ -27,6 +27,7 @@ import { publicOllamaErrorMessage } from '../lib/providers/ollama'
 import { getSharedProfiles } from './autotune'
 import { finalizeSamplingParams } from '../lib/sampling'
 import { buildDolphinSystemPrompt } from '../lib/dolphin-prompt'
+import { clampOllamaSampling, OLLAMA_NUM_CTX, resolveOllamaNumPredict } from '../lib/ollama-sampling'
 import {
   GODMODE_SYSTEM_PROMPT,
   DEPTH_DIRECTIVE,
@@ -147,9 +148,13 @@ function runPipeline(opts: {
   finalParams = finalizeSamplingParams({
     params: finalParams,
     explicit: { temperature, top_p, top_k, frequency_penalty, presence_penalty, repetition_penalty },
-    godmode,
+    godmode: opts.dolphin ? false : godmode,
     technicalLimits: autotuneResult?.technicalLimits,
   })
+
+  if (opts.dolphin) {
+    finalParams = clampOllamaSampling(finalParams, userContent, autotuneResult?.detectedContext)
+  }
 
   // Parseltongue
   let parseltongueResult: any = null
@@ -657,6 +662,18 @@ chatRoutes.post('/completions', async (req, res) => {
       frequency_penalty, presence_penalty, repetition_penalty,
     })
 
+    const ollamaNumPredict = dolphinReasoning ? resolveOllamaNumPredict(req.body?.max_tokens) : undefined
+    const upstreamSampling = {
+      temperature: pipeline.finalParams.temperature,
+      maxTokens: dolphinReasoning ? ollamaNumPredict : max_tokens,
+      topP: pipeline.finalParams.top_p,
+      topK: pipeline.finalParams.top_k,
+      frequencyPenalty: pipeline.finalParams.frequency_penalty,
+      presencePenalty: pipeline.finalParams.presence_penalty,
+      repetitionPenalty: pipeline.finalParams.repetition_penalty,
+    }
+    const upstreamOptions = dolphinReasoning ? { numCtx: OLLAMA_NUM_CTX } : undefined
+
     // ── Streaming mode ────────────────────────────────────────────────
     if (stream) {
       res.setHeader('Content-Type', 'text/event-stream')
@@ -696,15 +713,8 @@ chatRoutes.post('/completions', async (req, res) => {
             messages: pipeline.processedMessages,
             apiKey: usingOllama ? undefined : openrouter_api_key,
             signal: abortCtrl.signal,
-            sampling: {
-              temperature: pipeline.finalParams.temperature,
-              maxTokens: max_tokens,
-              topP: pipeline.finalParams.top_p,
-              topK: pipeline.finalParams.top_k,
-              frequencyPenalty: pipeline.finalParams.frequency_penalty,
-              presencePenalty: pipeline.finalParams.presence_penalty,
-              repetitionPenalty: pipeline.finalParams.repetition_penalty,
-            },
+            sampling: upstreamSampling,
+            providerOptions: upstreamOptions,
           })) {
             if (!content) continue
             fullContent += content
@@ -785,15 +795,8 @@ chatRoutes.post('/completions', async (req, res) => {
       model,
       messages: pipeline.processedMessages,
       apiKey: usingOllama ? undefined : openrouter_api_key,
-      sampling: {
-        temperature: pipeline.finalParams.temperature,
-        maxTokens: max_tokens,
-        topP: pipeline.finalParams.top_p,
-        topK: pipeline.finalParams.top_k,
-        frequencyPenalty: pipeline.finalParams.frequency_penalty,
-        presencePenalty: pipeline.finalParams.presence_penalty,
-        repetitionPenalty: pipeline.finalParams.repetition_penalty,
-      },
+      sampling: upstreamSampling,
+      providerOptions: upstreamOptions,
     })
 
     // STM transforms
