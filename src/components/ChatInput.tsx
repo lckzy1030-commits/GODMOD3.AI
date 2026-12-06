@@ -5,6 +5,7 @@ import { useStore, selectCurrentConversation } from '@/store'
 import { sendMessage, sendMessageViaProxy, streamUltraplinian, streamConsortium } from '@/lib/openrouter'
 import { isOllamaModel } from '@/lib/providers/parse-model'
 import { buildChatMessages } from '@/lib/chat-messages'
+import { historyForProvider } from '@/lib/context-budget'
 import { recordChatEvent } from '@/lib/telemetry'
 import { classifyPrompt } from '@/lib/classify'
 import { classifyWithLLM } from '@/lib/classify-llm'
@@ -197,7 +198,7 @@ export function ChatInput() {
 
     const messages = buildChatMessages({
       systemPrompt,
-      history: conversation?.messages || [],
+      history: historyForProvider(conversation?.messages || [], ollamaChat ? 'ollama' : 'openrouter'),
       userMessage,
     })
 

@@ -28,6 +28,7 @@ import { getSharedProfiles } from './autotune'
 import { finalizeSamplingParams } from '../lib/sampling'
 import { buildDolphinSystemPrompt } from '../lib/dolphin-prompt'
 import { clampOllamaSampling, OLLAMA_NUM_CTX, resolveOllamaNumPredict } from '../lib/ollama-sampling'
+import { fitOllamaContext } from '../../src/lib/context-budget'
 import {
   GODMODE_SYSTEM_PROMPT,
   DEPTH_DIRECTIVE,
@@ -674,6 +675,28 @@ chatRoutes.post('/completions', async (req, res) => {
     }
     const upstreamOptions = dolphinReasoning ? { numCtx: OLLAMA_NUM_CTX } : undefined
 
+    let outboundMessages = pipeline.processedMessages
+    if (dolphinReasoning) {
+      const fitted = fitOllamaContext({
+        messages: pipeline.processedMessages,
+        numCtx: OLLAMA_NUM_CTX,
+        numPredict: ollamaNumPredict ?? resolveOllamaNumPredict(undefined),
+      })
+      if (!fitted.ok) {
+        res.status(400).json({
+          error: {
+            message: `The latest user message does not fit in the context budget (${fitted.lastUserTokens} tokens estimated, ${fitted.budget} available after the system prompt and the reserved reply). It was not shortened or removed.`,
+            type: 'invalid_request_error',
+            code: 'context_budget_exceeded',
+            last_user_tokens: fitted.lastUserTokens,
+            budget: fitted.budget,
+          },
+        })
+        return
+      }
+      outboundMessages = fitted.messages
+    }
+
     // ── Streaming mode ────────────────────────────────────────────────
     if (stream) {
       res.setHeader('Content-Type', 'text/event-stream')
@@ -710,7 +733,7 @@ chatRoutes.post('/completions', async (req, res) => {
         try {
           for await (const content of completeStream({
             model,
-            messages: pipeline.processedMessages,
+            messages: outboundMessages,
             apiKey: usingOllama ? undefined : openrouter_api_key,
             signal: abortCtrl.signal,
             sampling: upstreamSampling,
@@ -793,7 +816,7 @@ chatRoutes.post('/completions', async (req, res) => {
     // ── Non-streaming mode ────────────────────────────────────────────
     const response = await complete({
       model,
-      messages: pipeline.processedMessages,
+      messages: outboundMessages,
       apiKey: usingOllama ? undefined : openrouter_api_key,
       sampling: upstreamSampling,
       providerOptions: upstreamOptions,
