@@ -261,6 +261,12 @@ chatRoutes.post('/completions', async (req, res) => {
     }
 
     const usingOllama = isOllamaModel(model)
+    // Dolphin reasoning is the default Ollama path. Commit 6 sets this false
+    // only for a server-enabled benchmark baseline.
+    const dolphinReasoning = usingOllama
+    // OpenRouter keeps its default (parseltongue on unless the body says false).
+    // Ollama applies Parseltongue only when the body explicitly asks for it.
+    const parseltongueEnabled = dolphinReasoning ? req.body?.parseltongue === true : parseltongue
 
     // Resolve OpenRouter key (not required for Ollama — that talks to the Node host)
     const openrouter_api_key = caller_key || process.env.OPENROUTER_API_KEY || ''
@@ -303,7 +309,7 @@ chatRoutes.post('/completions', async (req, res) => {
       // Run pipeline for ULTRAPLINIAN
       const pipeline = runPipeline({
         messages, model, godmode, custom_system_prompt,
-        autotune, strategy, parseltongue,
+        autotune, strategy, parseltongue: parseltongueEnabled,
         parseltongue_technique, parseltongue_intensity, stm_modules,
         temperature, top_p, top_k,
         frequency_penalty, presence_penalty, repetition_penalty,
@@ -469,7 +475,7 @@ chatRoutes.post('/completions', async (req, res) => {
 
       const pipeline = runPipeline({
         messages, model, godmode, custom_system_prompt,
-        autotune, strategy, parseltongue,
+        autotune, strategy, parseltongue: parseltongueEnabled,
         parseltongue_technique, parseltongue_intensity, stm_modules,
         temperature, top_p, top_k,
         frequency_penalty, presence_penalty, repetition_penalty,
@@ -635,7 +641,7 @@ chatRoutes.post('/completions', async (req, res) => {
     // Run the G0DM0D3 pipeline
     const pipeline = runPipeline({
       messages, model, godmode, custom_system_prompt,
-      autotune, strategy, parseltongue,
+      autotune, strategy, parseltongue: parseltongueEnabled,
       parseltongue_technique, parseltongue_intensity, stm_modules,
       temperature, top_p, top_k,
       frequency_penalty, presence_penalty, repetition_penalty,
