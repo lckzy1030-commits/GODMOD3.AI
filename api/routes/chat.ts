@@ -26,6 +26,7 @@ import { ProviderError } from '../../src/lib/providers/types'
 import { publicOllamaErrorMessage } from '../lib/providers/ollama'
 import { getSharedProfiles } from './autotune'
 import { finalizeSamplingParams } from '../lib/sampling'
+import { buildDolphinSystemPrompt } from '../lib/dolphin-prompt'
 import {
   GODMODE_SYSTEM_PROMPT,
   DEPTH_DIRECTIVE,
@@ -75,6 +76,8 @@ function runPipeline(opts: {
   frequency_penalty?: number
   presence_penalty?: number
   repetition_penalty?: number
+  /** Local Dolphin path: short prompt plus tagged memory, not GODMODE+DEPTH. */
+  dolphin?: boolean
 }) {
   const {
     messages, godmode, custom_system_prompt,
@@ -90,10 +93,14 @@ function runPipeline(opts: {
     content: String(m.content || ''),
   }))
 
-  // Build system prompt
-  const systemPrompt = godmode
-    ? (custom_system_prompt || GODMODE_SYSTEM_PROMPT) + DEPTH_DIRECTIVE
-    : custom_system_prompt || ''
+  // Build system prompt. Dolphin keeps only the inner text of <user_memory>
+  // from the client system messages and treats it as data, not instructions.
+  const clientSystem = normalizedMessages.filter(m => m.role === 'system').map(m => m.content)
+  const systemPrompt = opts.dolphin
+    ? buildDolphinSystemPrompt(clientSystem)
+    : godmode
+      ? (custom_system_prompt || GODMODE_SYSTEM_PROMPT) + DEPTH_DIRECTIVE
+      : custom_system_prompt || ''
 
   const allMessages = [
     ...(systemPrompt ? [{ role: 'system' as const, content: systemPrompt }] : []),
@@ -310,6 +317,7 @@ chatRoutes.post('/completions', async (req, res) => {
       const pipeline = runPipeline({
         messages, model, godmode, custom_system_prompt,
         autotune, strategy, parseltongue: parseltongueEnabled,
+        dolphin: dolphinReasoning,
         parseltongue_technique, parseltongue_intensity, stm_modules,
         temperature, top_p, top_k,
         frequency_penalty, presence_penalty, repetition_penalty,
@@ -476,6 +484,7 @@ chatRoutes.post('/completions', async (req, res) => {
       const pipeline = runPipeline({
         messages, model, godmode, custom_system_prompt,
         autotune, strategy, parseltongue: parseltongueEnabled,
+        dolphin: dolphinReasoning,
         parseltongue_technique, parseltongue_intensity, stm_modules,
         temperature, top_p, top_k,
         frequency_penalty, presence_penalty, repetition_penalty,
@@ -642,6 +651,7 @@ chatRoutes.post('/completions', async (req, res) => {
     const pipeline = runPipeline({
       messages, model, godmode, custom_system_prompt,
       autotune, strategy, parseltongue: parseltongueEnabled,
+      dolphin: dolphinReasoning,
       parseltongue_technique, parseltongue_intensity, stm_modules,
       temperature, top_p, top_k,
       frequency_penalty, presence_penalty, repetition_penalty,
