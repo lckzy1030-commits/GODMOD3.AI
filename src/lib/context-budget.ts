@@ -27,7 +27,7 @@ export function historyForProvider<T extends { role: string; content: string }>(
 }
 
 export interface BudgetMessage {
-  role: string
+  role: 'system' | 'user' | 'assistant'
   content: string
 }
 

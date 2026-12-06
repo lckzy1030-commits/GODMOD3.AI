@@ -390,6 +390,18 @@ Supports `stream: true` for SSE streaming in standard OpenAI chunk format.
 
 > **Known limitation (proxy mode).** The web client in proxy mode runs AutoTune in the browser and sends the result as ordinary sampling fields. The request carries no provenance, so the server treats those values as the user's choice: server-side AutoTune, the GODMODE boost and the technical limits are skipped. A later fix should add explicit provenance (`user` / `autotune` / `default`) to the request.
 
+**Ollama (`ollama:` models).** The sampling paragraph above describes OpenRouter. Local Dolphin uses a separate path and does not change OpenRouter:
+
+- System prompt is the short Dolphin prompt. Text outside `<user_memory>...</user_memory>` in a client system message is dropped. The inner text is sent as background data, not as an instruction.
+- Parseltongue is off unless the body sets `parseltongue: true`.
+- `num_ctx` is 4096. 8192 is not enabled: it was not measured on this machine.
+- `num_predict` is 1024 when `max_tokens` is omitted. An explicit `max_tokens` is sent as `num_predict`, capped at 2048. The context budget is `num_ctx` minus that reserved reply. The latest user message is never shortened to make it fit; the API returns `context_budget_exceeded` instead.
+- Temperature is capped at 0.4 for factual, analytical, mathematical and code tasks, and at 0.7 for conversation, creativity and chaotic requests. `top_k` is at most 40. `repeat_penalty` is clamped to 1.05–1.12. The GODMODE boost is not applied. Caps also apply to values the client sent explicitly.
+- `hedge_reducer` is not applied, so uncertainty markers stay. `direct_mode` and `casual_mode` still run once, on the server. The browser does not run a second STM pass for Ollama.
+- `ollama_profile: "baseline"` is rejected with `baseline_profile_disabled` (403) unless the API process has `GODMODE_OLLAMA_BENCHMARK=1`. That profile is the pre-Dolphin pipeline (GODMODE prompt, depth directive, Parseltongue on by default, `num_predict` 4096, no `num_ctx`, GODMODE boost) and exists so `npm run bench:dolphin` can compare shapes. OpenRouter ignores `ollama_profile`.
+
+`npm run bench:dolphin` calls a live Ollama (`OLLAMA_HOST`, default `http://127.0.0.1:11434`) and a running API (`BENCH_API_URL`). If Ollama is down, the script exits without a score. A run that did not execute the model is not a quality measurement. The offline scorer (`eval/dolphin/score.ts`) checks correctness, not length, and misses paraphrases that do not contain the expected token (for example “quarante-deux” instead of 42).
+
 **Response (OpenAI-compatible):**
 ```json
 {

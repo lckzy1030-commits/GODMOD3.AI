@@ -11,6 +11,7 @@ export const OLLAMA_NUM_PREDICT_CAP = 2048
 const PRECISE_CONTEXTS = new Set(['code', 'analytical'])
 
 export interface OllamaSamplingParams {
+  [key: string]: number | undefined
   temperature?: number
   top_p?: number
   top_k?: number

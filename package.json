@@ -11,7 +11,8 @@
     "lint": "next lint",
     "api": "tsx api/server.ts",
     "api:dev": "tsx watch api/server.ts",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "bench:dolphin": "tsx eval/dolphin/run.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

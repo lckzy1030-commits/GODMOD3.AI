@@ -274,9 +274,20 @@ chatRoutes.post('/completions', async (req, res) => {
     }
 
     const usingOllama = isOllamaModel(model)
-    // Dolphin reasoning is the default Ollama path. Commit 6 sets this false
-    // only for a server-enabled benchmark baseline.
-    const dolphinReasoning = usingOllama
+    // The baseline profile reproduces the pre-Dolphin Ollama pipeline for the
+    // benchmark only. Normal requests cannot select it.
+    const baselineRequested = usingOllama && req.body?.ollama_profile === 'baseline'
+    if (baselineRequested && process.env.GODMODE_OLLAMA_BENCHMARK !== '1') {
+      res.status(403).json({
+        error: {
+          message: 'The Ollama baseline profile is only available when GODMODE_OLLAMA_BENCHMARK=1 is set on the API server.',
+          type: 'invalid_request_error',
+          code: 'baseline_profile_disabled',
+        },
+      })
+      return
+    }
+    const dolphinReasoning = usingOllama && !baselineRequested
     // OpenRouter keeps its default (parseltongue on unless the body says false).
     // Ollama applies Parseltongue only when the body explicitly asks for it.
     const parseltongueEnabled = dolphinReasoning ? req.body?.parseltongue === true : parseltongue

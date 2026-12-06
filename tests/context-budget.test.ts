@@ -5,12 +5,13 @@ import {
   fitOllamaContext,
   historyForProvider,
   STOPPED_PLACEHOLDER,
+  type BudgetMessage,
 } from '../src/lib/context-budget'
 import { DOLPHIN_SYSTEM_PROMPT } from '../api/lib/dolphin-prompt'
 import { OLLAMA_NUM_CTX } from '../api/lib/ollama-sampling'
 import { startChatFixture, type ChatFixture } from './helpers/chat-fixture'
 
-const system = [{ role: 'system', content: 'S'.repeat(400) }]
+const system: BudgetMessage[] = [{ role: 'system', content: 'S'.repeat(400) }]
 
 test('thirty turns keep the latest user message and drop the oldest', () => {
   const messages = [...system]
@@ -35,7 +36,7 @@ test('thirty turns keep the latest user message and drop the oldest', () => {
 
 test('a last user message that does not fit is reported and left intact', () => {
   const huge = 'Q'.repeat(20000)
-  const messages = [...system, { role: 'user', content: huge }]
+  const messages: BudgetMessage[] = [...system, { role: 'user', content: huge }]
   const fitted = fitOllamaContext({ messages, numCtx: 4096, numPredict: 1024 })
   assert.equal(fitted.ok, false)
   if (fitted.ok) return
@@ -47,7 +48,7 @@ test('a last user message that does not fit is reported and left intact', () => 
 
 test('the reserved reply is the requested num_predict, so a larger max shrinks history', () => {
   const filler = 'a'.repeat(4000)
-  const messages = [
+  const messages: BudgetMessage[] = [
     ...system,
     { role: 'user', content: 'OLD ' + filler },
     { role: 'assistant', content: 'ANS ' + filler },
