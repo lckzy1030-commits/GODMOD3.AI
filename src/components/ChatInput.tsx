@@ -6,6 +6,7 @@ import { sendMessage, sendMessageViaProxy, streamUltraplinian, streamConsortium 
 import { isOllamaModel } from '@/lib/providers/parse-model'
 import { buildChatMessages } from '@/lib/chat-messages'
 import { historyForProvider } from '@/lib/context-budget'
+import { applyClientStm } from '@/lib/client-stm'
 import { recordChatEvent } from '@/lib/telemetry'
 import { classifyPrompt } from '@/lib/classify'
 import { classifyWithLLM } from '@/lib/classify-llm'
@@ -498,13 +499,12 @@ export function ChatInput() {
             })
         const durationMs = Date.now() - startTime
 
-        // Apply STM transformations
-        let transformedResponse = response
-        for (const stm of stmModules) {
-          if (stm.enabled) {
-            transformedResponse = stm.transformer(transformedResponse)
-          }
-        }
+        // OpenRouter still applies STM in the browser. Ollama already did, once, on the server.
+        const transformedResponse = applyClientStm(
+          response,
+          stmModules,
+          ollamaChat ? 'ollama' : 'openrouter',
+        )
 
         addMessage(currentConversationId, {
           role: 'assistant',

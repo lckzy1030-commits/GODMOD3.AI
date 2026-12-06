@@ -674,6 +674,9 @@ chatRoutes.post('/completions', async (req, res) => {
       repetitionPenalty: pipeline.finalParams.repetition_penalty,
     }
     const upstreamOptions = dolphinReasoning ? { numCtx: OLLAMA_NUM_CTX } : undefined
+    const stmForModel = dolphinReasoning
+      ? stm_modules.filter((id: string) => id !== 'hedge_reducer')
+      : stm_modules
 
     let outboundMessages = pipeline.processedMessages
     if (dolphinReasoning) {
@@ -774,7 +777,7 @@ chatRoutes.post('/completions', async (req, res) => {
           res.off('close', onClientGone)
         }
 
-        const { finalResponse } = applySTMPost(fullContent, stm_modules)
+        const { finalResponse } = applySTMPost(fullContent, stmForModel)
         writeStop(finalResponse)
 
         // Record metadata for streaming request
@@ -823,7 +826,7 @@ chatRoutes.post('/completions', async (req, res) => {
     })
 
     // STM transforms
-    const { finalResponse, stmResult } = applySTMPost(response, stm_modules)
+    const { finalResponse, stmResult } = applySTMPost(response, stmForModel)
 
     // Dataset collection (opt-in)
     let datasetId: string | null = null

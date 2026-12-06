@@ -14,6 +14,7 @@ export interface ChatFixture {
   baseUrl: string
   ollamaBodies: any[]
   openrouterBodies: any[]
+  reply: { content: string }
   post: (body: Record<string, unknown>) => Promise<Response>
   close: () => Promise<void>
 }
@@ -21,6 +22,7 @@ export interface ChatFixture {
 export async function startChatFixture(apiKey = 'ollama-policy-key'): Promise<ChatFixture> {
   const ollamaBodies: any[] = []
   const openrouterBodies: any[] = []
+  const reply = { content: 'local-ok' }
 
   const ollamaServer: Server = http.createServer((req, res) => {
     if (req.url === '/api/tags') {
@@ -34,7 +36,7 @@ export async function startChatFixture(apiKey = 'ollama-policy-key'): Promise<Ch
       req.on('end', () => {
         const body = JSON.parse(Buffer.concat(chunks).toString() || '{}')
         ollamaBodies.push(body)
-        const content = 'local-ok'
+        const content = reply.content
         if (!body.stream) {
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ message: { role: 'assistant', content }, done: true }))
@@ -70,7 +72,7 @@ export async function startChatFixture(apiKey = 'ollama-policy-key'): Promise<Ch
     if (String(url).includes('openrouter.ai')) {
       openrouterBodies.push(JSON.parse(String(init?.body || '{}')))
       return new Response(JSON.stringify({
-        choices: [{ message: { content: 'or-ok' } }],
+        choices: [{ message: { content: reply.content } }],
       }), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     return realFetch(input, init)
@@ -84,6 +86,7 @@ export async function startChatFixture(apiKey = 'ollama-policy-key'): Promise<Ch
     baseUrl,
     ollamaBodies,
     openrouterBodies,
+    reply,
     post(body) {
       return realFetch(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
